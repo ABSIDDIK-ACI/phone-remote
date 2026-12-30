@@ -1,0 +1,5 @@
+#!/bin/bash
+# One phone with two PCs: switching, sharing, sync, widgets, removal. Uses its own copy of the Maven project, so it can run beside robo.sh.
+rm -rf /tmp/sev /tmp/sevp; mkdir -p /tmp/sev/{a,b,sa,sb,ca,cb}; cp -r "$(dirname "$0")/robo" /tmp/sevp; cd "$(dirname "$0")/.."; sed -i "s|@ROOT@|$PWD|" /tmp/sevp/src/test/resources/com/android/tools/test_config.properties; rm -rf /tmp/sevp/main /tmp/sevp/target; mkdir /tmp/sevp/main; cp -r android/src/com android/build/gen/com /tmp/sevp/main/
+for x in a:47931 b:47932; do n=${x%:*}; PR_ROOT=/tmp/sev/$n PR_SAVE=/tmp/sev/s$n PR_PORT=${x#*:} timeout 100 /tmp/devpc /tmp/sev/c$n > /tmp/sev/$n.log 2>&1 & done; sleep 1.5
+sed -i "s|<sourceDirectory>[^<]*|<sourceDirectory>/tmp/sevp/main|" /tmp/sevp/pom.xml; export PR_A=$(grep -o 'http.*' /tmp/sev/a.log) PR_B=$(grep -o 'http.*' /tmp/sev/b.log); cd /tmp/sevp; timeout 95 ${MVN:-mvn} -o -B test -Dtest=SeveralTest > /tmp/sev.log 2>&1; kill %1 %2; grep 'Tests run' /tmp/sev.log | head -1; grep -B1 -A9 'SeveralTest.twoPCs\|ERROR.*java' /tmp/sev.log | head -30
