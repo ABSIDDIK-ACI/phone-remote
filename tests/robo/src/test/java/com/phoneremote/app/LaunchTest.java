@@ -32,6 +32,21 @@ public class LaunchTest {
     shadowOf(android.os.Looper.getMainLooper()).idle();
     c.pause().stop().start().resume().pause().stop().destroy();
   }
+  @Test public void gamesTurnTheScreen() throws Exception {
+    org.robolectric.android.controller.ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class).setup(); MainActivity a = c.get();
+    WebView w = (WebView) ((FrameLayout) ((FrameLayout) a.findViewById(android.R.id.content)).getChildAt(0)).getChildAt(0); Object b = shadowOf(w).getJavascriptInterface("Phone"); call(b, "ready");
+    call(b, "set", "tiltdeg", "20"); call(b, "set", "gkeys", "arrows"); assertTrue(shadowOf(w).getLastEvaluatedJavascript().contains("\"tiltdeg\":20")); assertTrue(shadowOf(w).getLastEvaluatedJavascript().contains("\"gkeys\":\"arrows\""));
+    hit(b, "game", "drive", false); assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, a.getRequestedOrientation());
+    hit(b, "pad", "0,0,255,0,0,0,0"); hit(b, "tilt", true); hit(b, "center"); hit(b, "gyroAim", false);
+    a.onBackPressed(); assertFalse(a.isFinishing()); assertTrue(shadowOf(w).getLastEvaluatedJavascript(), shadowOf(w).getLastEvaluatedJavascript().startsWith("on(\"back\""));
+    hit(b, "game", "", false); assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, a.getRequestedOrientation());
+    hit(b, "game", "shoot", true); c.pause().stop(); assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, a.getRequestedOrientation()); c.destroy();
+  }
+  /** Like call, but time stands still: the pad repeats itself for as long as it is open. */
+  static void hit(Object o, String n, Object... v) throws Exception {
+    for (java.lang.reflect.Method m : o.getClass().getDeclaredMethods()) if (m.getName().equals(n) && m.getParameterCount() == v.length && m.isAnnotationPresent(android.webkit.JavascriptInterface.class)) { m.setAccessible(true); m.invoke(o, v); shadowOf(android.os.Looper.getMainLooper()).idle(); return; }
+    fail(n);
+  }
   @Test public void scannerWithoutCameraClosesCleanly() { Robolectric.buildActivity(ScanActivity.class).setup().pause().stop().destroy(); }
   static void call(Object o, String n, Object... v) throws Exception {
     for (java.lang.reflect.Method m : o.getClass().getDeclaredMethods()) if (m.getName().equals(n) && m.getParameterCount() == v.length && m.isAnnotationPresent(android.webkit.JavascriptInterface.class)) { m.setAccessible(true); m.invoke(o, v); shadowOf(android.os.Looper.getMainLooper()).idle(); return; }

@@ -4,7 +4,7 @@ H=os.path.dirname(os.path.dirname(os.path.abspath(__file__))); OUT='/tmp/shots';
 def ck(c,m):
     print('ok  ' if c else 'FAIL',m); c or bad.append(m)
 MOCK="""window.LOG=[];window.Phone=new Proxy({},{get:(t,k)=>(...a)=>{LOG.push([k,...a]);return true}});"""
-app=dict(paired=True,pc='Office PC',link='connected',via='Wi-Fi',why='',mode='auto',guard=True,speed=5,gspeed=5,lang='en-US',bt=True,hasUnlock=True,gyro=True,ver='1.8.0',slot='pc',pcs=[dict(slot='pc',name='Office PC')])
+app=dict(paired=True,pc='Office PC',link='connected',via='Wi-Fi',why='',mode='auto',guard=True,speed=5,gspeed=5,lang='en-US',bt=True,hasUnlock=True,gyro=True,ver='1.9.0',slot='pc',pcs=[dict(slot='pc',name='Office PC')])
 async def phone(b):
     c=await b.new_context(viewport=dict(width=384,height=780),has_touch=True,is_mobile=True,device_scale_factor=2); p=await c.new_page(); errs=[]
     p.on('pageerror',lambda e:errs.append(str(e))); await p.add_init_script(MOCK); await p.goto('file://'+H+'/android/assets/index.html')
@@ -56,7 +56,7 @@ async def phone(b):
     await p.click('[data-s=sync]'); await p.screenshot(path=OUT+'/sync.png'); await on('moves',{**fs,'access':True}); await log(); await p.click('#sadd'); ck(await p.is_disabled('#fstart'),'both folders are needed'); await p.click('#flocal'); await ans(dict(e=[dict(n='Camera',d=True,s=0,p='/s/DCIM/Camera')])); await p.click('#plist >> text=Camera'); await ans(dict(p='/s/DCIM/Camera',up='/s/DCIM',e=[])); await p.screenshot(path=OUT+'/pick.png'); await p.click('#pyes'); await p.click('#fremote'); await ans(dict(e=[dict(n='Drive D:',d=True,s=0,p='D:\\')])); await p.click('#plist >> text=Drive D:'); await ans(dict(p='D:\\',up='',e=[dict(n='Photos',d=True,s=0),dict(n='f.txt',s=1)])); ck(await p.locator('#plist .it').count()==1,'only folders to choose'); await p.click('#plist >> text=Photos'); await ans(dict(p='D:\\Photos',up='D:\\',e=[])); await p.click('#pyes'); await p.select_option('#fdir','up'); await p.screenshot(path=OUT+'/sform.png'); await log(); await p.click('#fstart'); l=await log(); ck([i[0:1]+i[2:] for i in l]==[['addSync','/s/DCIM/Camera','D:\\Photos','up']],'sync is added'); await ans(dict(err='Unlock the PC first.')); ck('Unlock' in await p.inner_text('#ferr'),'a refusal is shown'); await p.click('#fstart'); await ans({}); ck(await p.is_hidden('#sform'),'form closes')
     await p.click('#slist >> text=Remove >> nth=0'); await p.click('#askyes'); ck(any(i[0]=='removeSync' and i[2]=='a1' for i in await log() if isinstance(i,list)),'sync is removed after asking'); await on('moves',{**fs,'syncs':[{**fs['syncs'][0]}],'syncing':True}); ck(await p.is_disabled('#snow'),'shows syncing')
     await p.set_viewport_size(dict(width=340,height=600))
-    for t in ['pad','keys','show','media','voice','files']:
+    for t in ['pad','keys','show','media','game','voice','files']:
         await p.click(f'nav [data-p={t}]'); ck(await p.evaluate("()=>document.documentElement.scrollWidth<=innerWidth&&[...document.querySelectorAll('.pg.on button')].every(b=>b.scrollWidth<=b.clientWidth+1)"),'small phone fits: '+t)
         if t=='show': await p.screenshot(path=OUT+'/present_small.png')
     await p.set_viewport_size(dict(width=384,height=780)); three=dict(pcs=[dict(slot='pc',name='Office PC'),dict(slot='pc-1',name='Home 1'),dict(slot='pc-2',name='Home 2')]); idle={**fs,'list':[],'syncing':False}
@@ -66,16 +66,56 @@ async def phone(b):
     await p.click('#who'); await p.click('#pcadd'); ck(await p.is_visible('#setup') and await p.is_visible('#scancel'),'add another PC'); await p.screenshot(path=OUT+'/addpc.png'); await on('app',h1); ck(await p.is_visible('#setup'),'stays open on updates'); await p.click('#scancel'); ck(await p.is_hidden('#setup'),'cancel'); await p.click('#who'); await p.click('#pcadd'); await on('app',{**h1,'slot':'pc-2','pc':'Home 2'}); await on('pairing',{'s':'ok'}); ck(await p.is_hidden('#setup'),'closes when paired')
     await p.click('#gear'); await p.locator('#label').scroll_into_view_if_needed(); await p.fill('#label','Bedroom PC'); await p.locator('#label').blur(); ck(['rename','pc-2','Bedroom PC'] in await log(),'rename'); await p.screenshot(path=OUT+'/prefs3.png'); await p.click('#forget'); await p.click('#askyes'); ck(['forget','pc-2'] in await log(),'remove')
     ck(not errs,'no page errors '+str(errs))
+async def games(b):
+    c=await b.new_context(viewport=dict(width=384,height=780),has_touch=True,is_mobile=True,device_scale_factor=2); p=await c.new_page(); errs=[]
+    p.on('pageerror',lambda e:errs.append(str(e))); await p.add_init_script(MOCK); await p.goto('file://'+H+'/android/assets/index.html')
+    on=lambda t,o:p.evaluate('([t,o])=>on(t,o)',[t,o]); log=lambda:p.evaluate("()=>{const l=LOG.slice();LOG.length=0;return l}")
+    async def last():
+        l=[i for i in await log() if i[0]=='pad']; return [int(x) for x in l[-1][1].split(',')] if l else None
+    st=dict(t='st',locked=0,unlock=True,files=True); g={**app,'aspeed':5,'tiltdeg':35,'gmode':'auto','gkeys':'wasd'}
+    await on('app',g); await on('pc',st); await p.click('nav [data-p=game]'); ck(await p.is_visible('#gold') and await p.is_disabled('[data-game=drive]'),'older PC program: says update')
+    await on('pc',{**st,'pad':'x'}); ck(await p.is_hidden('#gkeysl'),'driver: no keys to choose'); await on('pc',{**st,'pad':'k'}); ck(await p.is_hidden('#gold') and await p.is_visible('#gkeysl'),'keyboard mode'); await p.screenshot(path=OUT+'/games.png')
+    await p.select_option('#gkeys','arrows'); await p.evaluate("()=>{const e=document.getElementById('tiltdeg');e.value=45;e.onchange({target:e})}"); l=await log(); ck(['set','gkeys','arrows'] in l and ['set','tiltdeg','20'] in l,'settings saved')
+    await p.click('[data-game=shoot]'); ck(['game','shoot',False] in await log(),'game pad opens'); await p.screenshot(path=OUT+'/turn.png')
+    cd=await c.new_cdp_session(p); 
+    async def T(ty,pts): await cd.send('Input.dispatchTouchEvent',{'type':ty,'touchPoints':[dict(x=a,y=b_,id=i) for i,a,b_ in pts]}); await p.wait_for_timeout(40)
+    mid=lambda s:p.evaluate("s=>{const r=document.querySelector('#game '+s).getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]}",s)
+    OVER="""()=>{const v=[...document.querySelectorAll('#game button')].filter(b=>b.offsetParent),o=[];for(const b of v){const r=b.getBoundingClientRect();if(r.left<0||r.top<0||r.right>innerWidth+.5||r.bottom>innerHeight+.5)o.push('outside '+b.textContent);if(b.scrollWidth>b.clientWidth+1||b.scrollHeight>b.clientHeight+1)o.push('text '+b.textContent);if(r.height<38||r.width<38)o.push('tiny '+b.textContent);for(const c of v)if(c!==b){const q=c.getBoundingClientRect();if(r.left<q.right-1&&q.left<r.right-1&&r.top<q.bottom-1&&q.top<r.bottom-1)o.push(b.textContent+' over '+c.textContent)}}return o}"""
+    for w,h in ((640,320),(800,360),(915,412)):
+        await p.set_viewport_size(dict(width=w,height=h)); o=await p.evaluate(OVER); ck(not o,f'game pad fits {w}x{h} {o}'); await p.screenshot(path=OUT+f'/shoot{w}.png')
+    await p.set_viewport_size(dict(width=800,height=360)); await log()
+    x,y=await mid('#stick'); f=await mid('[data-g=rt]'); a=await mid('[data-g=a]')
+    await T('touchStart',[(0,x,y)]); await T('touchMove',[(0,x,y-80)]); v=await last(); ck(v[4]==32767 and v[3]==0,'stick forward '+str(v))
+    await T('touchStart',[(0,x,y-80),(1,*f)]); v=await last(); ck(v[2]==255 and v[4]==32767,'fire while moving '+str(v)); await p.screenshot(path=OUT+'/shoot_play.png')
+    await T('touchMove',[(0,x,y-80),(1,f[0]-40,f[1]+30)]); l=await log(); mx=sum(i[1] for i in l if i[0]=='move'); ck(mx<-60,'firing thumb aims '+str(mx))
+    await T('touchEnd',[(1,f[0]-40,f[1]+30)]); v=await last(); ck(v and v[2]==0 and v[4]==32767,'fire released alone '+str(v)); await T('touchEnd',[]); v=await last(); ck(v==[0]*7,'all released '+str(v))
+    await T('touchStart',[(0,*a)]); v=await last(); ck(v[0]==0x1000,'jump'); await T('touchEnd',[]); ck((await last())[0]==0,'jump released')
+    await T('touchStart',[(0,470,230)]); await T('touchMove',[(0,500,220)]); l=await log(); ck(any(i[0]=='move' and i[1]>20 for i in l),'drag looks around'); await T('touchEnd',[])
+    await p.click('#gaim'); ck(['gyroAim',True] in await log(),'gyro aim on'); await p.click('#gtilt'); l=await log(); ck(['gyroAim',False] in l and l[-1]==['tilt',True],'tilt to move replaces it'); await p.click('#gaim'); l=await log(); ck(['tilt',False] in l and l[-1]==['gyroAim',True],'and back')
+    await on('back',{}); ck(await p.is_hidden('#game') and ['game','',False] in await log(),'Back closes the game pad')
+    await p.set_viewport_size(dict(width=384,height=780)); await p.click('[data-game=drive]'); l=await log(); ck(['game','drive',False] in l and l[-1]==['tilt',True],'wheel opens with tilt on')
+    for tilt in (True,False):
+        for w,h in ((640,320),(800,360),(915,412)):
+            await p.set_viewport_size(dict(width=w,height=h)); o=await p.evaluate(OVER); ck(not o,f'wheel fits {w}x{h} tilt {tilt} {o}'); await on('steer',{'v':.4}) if tilt else None; await p.screenshot(path=OUT+f'/drive{w}{"" if tilt else "_hand"}.png')
+        if tilt: await p.click('#gcenter'); ck(['center'] in await log(),'set straight'); await p.click('#gtilt'); ck(['tilt',False] in await log(),'tilt steering off')
+    await p.set_viewport_size(dict(width=800,height=360)); g1=await p.evaluate("()=>{const r=document.querySelector('#game [data-g=rt]').getBoundingClientRect();return [r.x+r.width/2,r.y,r.height]}"); await log()
+    await T('touchStart',[(0,g1[0],g1[1]+g1[2]*.9)]); a_=(await last())[2]; await T('touchMove',[(0,g1[0],g1[1]+10)]); b_=(await last())[2]; ck(140<a_<165 and b_==255,f'gas follows the thumb {a_} {b_}'); await p.screenshot(path=OUT+'/drive_play.png'); await T('touchEnd',[]); ck((await last())[2]==0,'gas off')
+    s=await mid('#steer'); await T('touchStart',[(0,*s)]); await T('touchMove',[(0,s[0]-70,s[1])]); v=await last(); ck(-20000<v[3]<-10000,'steer by finger '+str(v)); await T('touchEnd',[]); ck((await last())[3]==0,'springs back')
+    await on('app',{**g,'link':'offline'}); ck(await p.is_hidden('#game'),'closes when the link drops'); await on('app',g); await on('pc',{**st,'pad':'x'}); await p.set_viewport_size(dict(width=384,height=780)); await p.click('[data-game=shoot]'); ck(['game','shoot',True] in await log(),'controller mode'); await p.set_viewport_size(dict(width=800,height=360)); await p.screenshot(path=OUT+'/shoot_x.png')
+    await T('touchStart',[(0,470,230)]); await T('touchMove',[(0,500,200)]); v=await last(); ck(v[5]>15000 and v[6]>15000,'drag is the right stick'); await T('touchEnd',[]); ck((await last())[5]==0,'right stick returns'); await p.click('#gexit'); await on('pc',{**st,'pad':'k','locked':1}); await p.set_viewport_size(dict(width=384,height=780)); await log(); await p.click('[data-game=shoot]'); ck(await log()==[] and await p.is_hidden('#game'),'locked PC: no game pad')
+    ck(not errs,'no page errors in games '+str(errs))
 async def pc(b):
     subprocess.run('rm -rf /tmp/dv2;mkdir /tmp/dv2',shell=True); json.dump({"pcId":"ab"*16,"devices":[{"id":"cd"*16,"name":"Galaxy A54","key":"","added":"2026-12-28T10:00:00Z","seen":"2026-12-28T10:00:00Z"}]},open('/tmp/dv2/config.json','w'))
     d=subprocess.Popen(['/tmp/devpc','/tmp/dv2'],env={**os.environ,'PR_PORT':'47911'},stdout=subprocess.PIPE,text=True)
     try:
         u=d.stdout.readline().split()[1]; c=await b.new_context(viewport=dict(width=920,height=780)); p=await c.new_page(); errs=[]; p.on('pageerror',lambda e:errs.append(str(e))); p.on('console',lambda m:errs.append(m.text) if m.type=='error' else None); await p.goto(u); await p.click('#add'); await p.wait_for_timeout(1500); await p.screenshot(path=OUT+'/pc.png'); ck(len(await p.inner_text('#code'))==23,'PC shows code')
+        ck('keyboard and mouse' in await p.inner_text('#gamet') and 'ViGEmBus' in await p.inner_text('#gamet'),'PC explains the game pad'); ck(await p.inner_text('#admb')=='Turn on' and await p.is_visible('#admw'),'administrator windows are off at first'); await p.click('#admb'); await p.wait_for_timeout(1300); ck(await p.inner_text('#admb')=='Turn off' and 'dims' in await p.inner_text('#admt'),'switch on'); await p.locator('#adm').screenshot(path=OUT+'/adm.png'); await p.click('#admb'); await p.wait_for_timeout(1300); ck(await p.inner_text('#admb')=='Turn on','switch off')
         await p.click('text=Set up unlock'); await p.wait_for_timeout(400); ck('Open the app on the phone' in await p.inner_text('#msg'),'PC explains when phone is away'); await p.click('text=Remove'); await p.click('text=Remove this phone?'); await p.wait_for_timeout(1300); ck('No phone has been added' in await p.inner_text('#list'),'PC removes phone'); ck(not errs,'no PC page errors '+str(errs))
         qr=await p.get_attribute('#qr','src'); import base64; open('/tmp/shots/qr.png','wb').write(base64.b64decode(qr.split(',')[1]))
     finally: d.kill()
+PARTS=dict(phone=phone,pc=pc,games=games)
 async def main():
     async with async_playwright() as pw:
-        b=await pw.chromium.launch(executable_path=os.environ.get('CH')); await asyncio.gather(phone(b),pc(b)); await b.close()
+        b=await pw.chromium.launch(executable_path=os.environ.get('CH')); await asyncio.gather(*[f(b) for n,f in PARTS.items() if os.environ.get("ONLY",n)==n]); await b.close()
     print('ALL OK' if not bad else f'{len(bad)} FAILED')
 asyncio.run(main())

@@ -61,6 +61,7 @@ func (s *server) startUI() (string, error) {
 	api("unlock", func(id, _ string) (any, error) { return map[string]any{}, s.setupUnlock(id) })
 	api("unlock-off", func(id, _ string) (any, error) { return map[string]any{}, s.clearUnlock(id) })
 	api("remove", func(id, _ string) (any, error) { return map[string]any{}, s.remove(id) })
+	api("admin-windows", func(_, on string) (any, error) { return map[string]any{}, s.p.SetAdminWindows(on == "on") })
 	api("relay", func(_, token string) (any, error) { return map[string]any{}, s.setupRelay(token) })
 	api("relay-off", func(_, _ string) (any, error) { return map[string]any{}, s.saveRelay(nil) })
 	api("phone-folder", func(id, body string) (any, error) {
@@ -127,7 +128,7 @@ func (s *server) uiState() map[string]any {
 		}
 		ds = append(ds, map[string]any{"id": d.ID, "name": d.Name, "via": via, "seen": d.Seen.Unix(), "unlock": len(d.Sealed) > 0, "files": files, "sync": d.Sync, "browse": browse})
 	}
-	return map[string]any{"pc": s.name, "ips": localIPs(), "port": s.port, "net": s.netState, "signin": s.signin, "relay": s.cfg.Relay != nil, "relayState": s.relayState, "bt": s.p.BluetoothAddr(), "ready": s.p.UnlockReady(),
+	return map[string]any{"pc": s.name, "ips": localIPs(), "port": s.port, "net": s.netState, "signin": s.signin, "admin": s.p.AdminWindows(), "pad": s.p.PadDriver(), "relay": s.cfg.Relay != nil, "relayState": s.relayState, "bt": s.p.BluetoothAddr(), "ready": s.p.UnlockReady(),
 		"offer": len(s.offer.paths), "moves": s.moveList(), "saveDir": s.p.SaveDir(), "devices": ds, "pairing": s.code != "" && time.Now().Before(s.codeEnds), "paired": s.paired}
 }
 

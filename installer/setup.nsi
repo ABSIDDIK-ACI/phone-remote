@@ -6,7 +6,7 @@ Unicode true
 !include x64.nsh
 !include WinVer.nsh
 !include FileFunc.nsh
-!define VER "1.8.0"
+!define VER "1.9.0"
 !ifndef HELPER
   !define HELPER "$EXEPATH" ; tests use a missing file to act out a declined prompt
 !endif
@@ -45,7 +45,7 @@ Page custom ChoicePage ChoiceLeave
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE English
-VIProductVersion 1.8.0.0
+VIProductVersion 1.9.0.0
 VIAddVersionKey ProductName "Phone Remote"
 VIAddVersionKey FileDescription "Phone Remote setup"
 VIAddVersionKey FileVersion "${VER}"
@@ -124,6 +124,7 @@ FunctionEnd
 !macro RemoveUnlock
   !insertmacro StopService
   DeleteRegKey HKLM "${MARK}\SignIn"
+  DeleteRegKey HKLM "${MARK}\Input"
   Delete /REBOOTOK "${PF}\PhoneRemoteService.exe"
   Delete "${PF}\service.log"
   Delete "${PF}\service.log.old"

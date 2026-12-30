@@ -4,6 +4,7 @@ import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.*;
 import android.content.*;
+import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.graphics.*;
 import android.hardware.*;
@@ -78,7 +79,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     // ---- several PCs ----
     /** Works with this PC from now on. The link is started separately. */
     private void attach(Vault v) {
-        if (link != null) { link.stop(); phone.files.close(); gyro(false); unsent.put(vault.slot, phone.files.failed()); }
+        if (link != null) { link.stop(); phone.files.close(); if (pad.on()) { game("", false); emit("back"); } gyro(false); unsent.put(vault.slot, phone.files.failed()); }
         vault = v;
         state = "stopped";
         via = why = "";
@@ -143,6 +144,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         super.onStop();
         visible = false;
         left = SystemClock.elapsedRealtime();
+        if (pad.on()) { game("", false); emit("back"); }
         gyro(false);
         if (speech != null) speech.cancel();
         if (!phone.busy()) link.stop(); // otherwise when the last file is done
@@ -306,7 +308,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         JSONArray pcs = new JSONArray();
         try { for (String s : vault.pcs()) pcs.put(new JSONObject().put("slot", s).put("name", vault.at(s).name())); } catch (JSONException e) { throw new IllegalStateException(e); }
         emit("app", "paired", vault.paired(), "pc", vault.paired() ? vault.name() : "", "slot", vault.slot, "pcs", pcs, "link", state, "via", via, "why", why, "mode", p.getString("mode", "auto"),
-            "guard", g.getBoolean("guard", true), "speed", g.getInt("speed", 5), "gspeed", g.getInt("gspeed", 5), "lang", g.getString("lang", "en-US"),
+            "guard", g.getBoolean("guard", true), "speed", g.getInt("speed", 5), "gspeed", g.getInt("gspeed", 5), "aspeed", g.getInt("aspeed", 5), "tiltdeg", g.getInt("tiltdeg", 35), "gmode", g.getString("gmode", "auto"), "gkeys", g.getString("gkeys", "wasd"), "lang", g.getString("lang", "en-US"),
             "bt", !p.getString("bt", "").isEmpty(), "net", link.hasRelay(), "ver", version(), "hasUnlock", vault.hasUnlock(), "gyro", sensors.getDefaultSensor(Sensor.TYPE_GYROSCOPE) != null);
     }
 
@@ -360,6 +362,57 @@ public class MainActivity extends Activity implements SensorEventListener {
         }
     }
 
+    // ---- games ----
+    private final Pad pad = new Pad(new Pad.Out() {
+        @Override public void send(String json) { link.send(json); }
+        @Override public void move(int x, int y) { link.move(x, y); }
+    });
+    private final Runnable beat = new Runnable() {
+        private int shown;
+        @Override public void run() {
+            if (!pad.on()) return;
+            int ms = link.far() ? 60 : 16; // the relay has a daily limit
+            pad.tick(SystemClock.elapsedRealtime(), ms);
+            if (pad.tilting() && ++shown % 3 == 0) emit("steer", "v", Math.round(pad.steer() * 100) / 100.0);
+            web.postDelayed(this, ms);
+        }
+    };
+
+    private void game(String kind, boolean xbox) {
+        web.removeCallbacks(beat);
+        gyro(false);
+        if (kind.isEmpty()) pad.close();
+        else { pad.close(); pad.open(kind, xbox, vault.g.getString("gkeys", "wasd").equals("arrows"), vault.g.getInt("tiltdeg", 35)); }
+        boolean on = pad.on();
+        setRequestedOrientation(on ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE : ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController c = getWindow().getInsetsController();
+            if (c != null) {
+                c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                if (on) c.hide(WindowInsets.Type.systemBars()); else c.show(WindowInsets.Type.systemBars());
+            }
+        } else getWindow().getDecorView().setSystemUiVisibility(on ? View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY : 0);
+        if (on) web.post(beat);
+    }
+
+    @SuppressWarnings("deprecation")
+    private int turned() {
+        int r = getWindowManager().getDefaultDisplay().getRotation();
+        return r == Surface.ROTATION_90 ? 90 : r == Surface.ROTATION_270 ? 270 : 0;
+    }
+
+    /** In a game the sensors serve one thing at a time: aiming or steering. */
+    private void sense(boolean aim, boolean tilt) {
+        gyro(false);
+        if (!pad.on()) return;
+        pad.tilt(tilt);
+        if (aim) { gyro(true); pointer.gain = 350 + 210 * vault.g.getInt("aspeed", 5); }
+        else if (tilt) gravity(10000); // also with no gyroscope
+    }
+
+    @SuppressWarnings("deprecation") // the app only comes with Android 9 and later, where this still works
+    @Override public void onBackPressed() { if (pad.on()) emit("back"); else super.onBackPressed(); }
+
     // ---- gyro pointer ----
     private void gyro(boolean on) {
         sensors.unregisterListener(this);
@@ -367,13 +420,21 @@ public class MainActivity extends Activity implements SensorEventListener {
         pointer.reset();
         pointer.gain = 350 + 210 * vault.g.getInt("gspeed", 5);
         sensors.registerListener(this, sensors.getDefaultSensor(Sensor.TYPE_GYROSCOPE), 10000);
+        gravity(20000);
+    }
+
+    private void gravity(int us) {
         Sensor g = sensors.getDefaultSensor(Sensor.TYPE_GRAVITY);
-        sensors.registerListener(this, g != null ? g : sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER), 20000);
+        sensors.registerListener(this, g != null ? g : sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER), us);
     }
 
     @Override public void onSensorChanged(SensorEvent e) {
-        if (e.sensor.getType() == Sensor.TYPE_GYROSCOPE) { int[] d = pointer.turn(e.values[0], e.values[1], e.values[2], e.timestamp); link.move(d[0], d[1]); }
-        else pointer.gravity(e.values[0], e.values[1], e.values[2]);
+        boolean game = pad.on();
+        int r = pointer.rotation = game ? turned() : 0;
+        float x = e.values[0], y = e.values[1], z = e.values[2];
+        if (e.sensor.getType() == Sensor.TYPE_GYROSCOPE) { int[] d = pointer.turn(x, y, z, e.timestamp); if (game) pad.aim(d[0], d[1]); else link.move(d[0], d[1]); return; }
+        pointer.gravity(x, y, z);
+        if (r == 90) pad.up(-y, x, z); else if (r == 270) pad.up(y, -x, z);
     }
     @Override public void onAccuracyChanged(Sensor s, int a) { }
 
@@ -490,6 +551,11 @@ public class MainActivity extends Activity implements SensorEventListener {
         @JavascriptInterface public void move(int x, int y) { link.move(x, y); }
         @JavascriptInterface public void unlock() { runOnUiThread(MainActivity.this::unlock); }
         @JavascriptInterface public void gyro(boolean on) { runOnUiThread(() -> MainActivity.this.gyro(on)); }
+        @JavascriptInterface public void game(String kind, boolean xbox) { runOnUiThread(() -> MainActivity.this.game(kind, xbox)); }
+        @JavascriptInterface public void pad(String v) { pad.fingers(v); }
+        @JavascriptInterface public void gyroAim(boolean on) { runOnUiThread(() -> sense(on, false)); }
+        @JavascriptInterface public void tilt(boolean on) { runOnUiThread(() -> sense(false, on)); }
+        @JavascriptInterface public void center() { pad.center(); }
         @JavascriptInterface public void volumeKeys(boolean on) { runOnUiThread(() -> { volKeys = on; }); }
         @JavascriptInterface public void buzz() { runOnUiThread(() -> web.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)); }
         @JavascriptInterface public void listen(String l) { runOnUiThread(() -> { lang = l; MainActivity.this.listen(); }); }
@@ -543,8 +609,8 @@ public class MainActivity extends Activity implements SensorEventListener {
                 SharedPreferences.Editor e = (k.equals("mode") ? vault.p : vault.g).edit();
                 switch (k) {
                     case "guard": e.putBoolean(k, v.equals("true")); break;
-                    case "speed": case "gspeed": e.putInt(k, Integer.parseInt(v)); break;
-                    case "lang": case "mode": e.putString(k, v); break;
+                    case "speed": case "gspeed": case "aspeed": case "tiltdeg": e.putInt(k, Integer.parseInt(v)); break;
+                    case "lang": case "mode": case "gmode": case "gkeys": e.putString(k, v); break;
                     default: return;
                 }
                 e.commit();

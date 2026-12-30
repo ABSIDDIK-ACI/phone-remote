@@ -14,7 +14,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-const version = "1.8.0"
+const version = "1.9.0"
 
 var (
 	shell32           = windows.NewLazySystemDLL("shell32.dll")
@@ -305,6 +305,18 @@ func main() {
 		(&win{}).Key("space", nil)
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "--input" {
+		if runInput() != nil {
+			os.Exit(3)
+		}
+		return
+	}
+	if len(os.Args) == 4 && os.Args[1] == "--admin-windows" {
+		if setInputAllowed(os.Args[3], os.Args[2] == "on") != nil {
+			os.Exit(4)
+		}
+		return
+	}
 	background := len(os.Args) > 1 && os.Args[1] == "--background"
 	var send []string
 	if len(os.Args) > 1 && os.Args[1] == "--send" {
@@ -343,6 +355,7 @@ func main() {
 		fatal(err)
 	}
 	go w.shareWithService(s)
+	go elevated.loop()
 	go s.listen()
 	go s.relayLoop(s.relayCfg)
 	go w.listenBluetooth(s.serve)

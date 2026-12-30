@@ -10,7 +10,7 @@ Installer: runs as the user; administrator steps are a second silent run of itse
 Quick unlock: after a fingerprint unlock the PC keeps, in memory only, the password sealed with a random pass that only the phone holds. The PC drops it once it has been locked for quickLimit (1 hour, server.go) or restarts; every unlock gives a new pass. The widget and the icon shortcut (UnlockWidget, UnlockActivity) connect when tapped, then unlock a locked PC or lock an open one.
 Bluetooth: an unpaired (insecure) RFCOMM link is tried first, since the app does its own encryption; Android pairing is only the fallback. BLUETOOTH_CONNECT must be granted first.
 Two Windows users: only the session with the screen holds the port.
-Known limits: cannot control windows running as administrator, Intel/AMD 64-bit Windows only, files are not code-signed.
+Known limits: windows running as administrator only with the switch below (1.9), the dimmed Windows permission screen never; Intel/AMD 64-bit Windows only, files are not code-signed.
 
 ## Internet mode (1.3)
 - `pc/relay.js` is the relay, a Cloudflare Worker with one Durable Object per PC. `pc/relay.go` uploads it with a token the user pastes in the settings page (used once, never stored) and keeps the PC's outgoing connection.
@@ -46,3 +46,9 @@ Known limits: cannot control windows running as administrator, Intel/AMD 64-bit 
 - A retry starts the file from the beginning. The lists live in memory: they are gone when the app or the PC program is closed. On the phone they are kept while another PC is shown (`MainActivity.unsent`).
 - Files chosen on the PC page have no path. The page keeps them while it is open (`held`), otherwise they have to be chosen again.
 - Tests: `retries` in FileCopy.java (`tests/files.sh`), `tests/files_page.sh`, `tests/ui.py`, `tests/several.sh`.
+
+## Administrator windows (1.9, PC)
+Off by default; both on and off need an administrator's approval. The setting is a value per Windows user in HKLM\SOFTWARE\PhoneRemote\Input, written by `PhoneRemoteService.exe --admin-windows on|off SID`. The sign-in service then starts `PhoneRemoteService.exe --input` in that user's session with the user's normal token plus UIAccess (not an administrator token). It takes only mouse and keyboard records over a named pipe, from the same session and only from a byte-identical program. Everything else in Phone Remote keeps its normal rights. Wine cannot mark a token for UIAccess, so the effect on real administrator windows needs a test on real Windows.
+
+## Games (1.9, PC and phone)
+Phone: `assets/game.js` (screens), `Pad.java` (joins fingers, tilt and gyro, sends the whole state up to 60 times a second and at least every 500 ms), `Pointer.java` (gyro aim, also sideways). PC: `pad.go` (keys, tapped steering keys, lets go of everything after 1.5 s of silence), `pad_windows.go` (Xbox 360 controller through the ViGEmBus driver, if the user installed it; it is not included). The message is described at the top of `pad.go`. Tests: `go test ./pc`, `tests/e2e.sh`, `ONLY=games tests/ui.py`.

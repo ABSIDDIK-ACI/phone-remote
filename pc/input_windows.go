@@ -32,11 +32,20 @@ type keyInput struct {
 	_      [8]byte
 }
 
-func sendMouse(m mouseInput) { pSendInput.Call(1, uintptr(unsafe.Pointer(&m)), unsafe.Sizeof(m)) }
+func sendNow(p unsafe.Pointer, n int) { pSendInput.Call(uintptr(n), uintptr(p), inputSize) }
+
+// sendInput goes through the helper when administrator windows may be controlled.
+func sendInput(p unsafe.Pointer, n int) {
+	if !elevated.send(p, n) {
+		sendNow(p, n)
+	}
+}
+
+func sendMouse(m mouseInput) { sendInput(unsafe.Pointer(&m), 1) }
 
 func sendKeys(ks []keyInput) {
 	if len(ks) > 0 {
-		pSendInput.Call(uintptr(len(ks)), uintptr(unsafe.Pointer(&ks[0])), unsafe.Sizeof(ks[0]))
+		sendInput(unsafe.Pointer(&ks[0]), len(ks))
 	}
 }
 

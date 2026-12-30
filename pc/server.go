@@ -32,6 +32,9 @@ type platform interface {
 	Laser(on bool)
 	Text(s string)
 	Key(name string, mods []string) error
+	Hold(key string, down bool) // one key, as a keyboard sends it
+	PadDriver() bool            // the driver for a real game controller is there
+	NewPad() (padDevice, error) // plugs in a controller
 	Open(query string) (string, error)
 	Lock() error
 	Power(action string) error
@@ -45,10 +48,12 @@ type platform interface {
 	Protect(b []byte) ([]byte, error)
 	Unprotect(b []byte) ([]byte, error)
 	BluetoothAddr() string
-	Places() []fentry             // where browsing starts
-	Notify(text string)           // a short message near the clock
-	OpenPage()                    // shows the settings page
-	SaveDir() string              // where files from the phone go
+	Places() []fentry     // where browsing starts
+	Notify(text string)   // a short message near the clock
+	OpenPage()            // shows the settings page
+	SaveDir() string      // where files from the phone go
+	AdminWindows() string // control of administrator windows: missing, off, starting, on
+	SetAdminWindows(on bool) error
 	Discoverable(d time.Duration) // lets a phone find this PC over Bluetooth for a while
 }
 
@@ -78,6 +83,7 @@ type session struct {
 	via    string
 	enroll chan bool
 	files  *fileSide
+	pad    *pad
 
 	canFiles, canBrowse bool // told by the phone; guarded by server.mu
 }
@@ -237,6 +243,8 @@ func (s *server) serve(rw io.ReadWriteCloser, via string) {
 	ses := &session{c: c, d: d, via: via, enroll: make(chan bool, 1)}
 	ses.files = newFileSide(s, ses)
 	defer ses.files.close()
+	ses.pad = &pad{p: s.p}
+	defer ses.pad.close()
 	if d.session != nil {
 		d.session.c.rw.Close()
 	}
@@ -328,6 +336,7 @@ type msg struct {
 	K string   `json:"k"`
 	M []string `json:"m"`
 	O bool     `json:"ok"`
+	V []int    `json:"v"`
 }
 
 func clamp(v, m int) int { return max(-m, min(m, v)) }
@@ -352,6 +361,10 @@ func (s *server) handle(ses *session, m *msg) {
 		s.p.Button(m.B, false)
 	case "sc":
 		s.p.Scroll(clamp(m.X, 2400), clamp(m.Y, 2400))
+	case "gp":
+		if s.owners == nil { // not at the sign-in screen
+			reply("", ses.pad.set(m.S, m.K == "x", m.B == "arrows", m.V))
+		}
 	case "laser":
 		s.p.Laser(m.O)
 	case "tx":
@@ -393,7 +406,7 @@ func (s *server) sendState(ses *session) {
 	en := len(ses.d.Sealed) > 0
 	relay := s.relayOf(ses.d)
 	s.mu.Unlock()
-	ses.c.send(map[string]any{"t": "st", "locked": s.p.Locked(), "unlock": en, "ready": s.p.UnlockReady(), "pc": s.name, "via": ses.via, "bt": s.p.BluetoothAddr(), "ips": localIPs(), "relay": relay, "files": s.owners == nil && ses.via != viaInternet})
+	ses.c.send(map[string]any{"t": "st", "locked": s.p.Locked(), "unlock": en, "ready": s.p.UnlockReady(), "pc": s.name, "via": ses.via, "bt": s.p.BluetoothAddr(), "ips": localIPs(), "relay": relay, "pad": map[bool]string{true: "x", false: "k"}[s.p.PadDriver()], "files": s.owners == nil && ses.via != viaInternet})
 }
 
 func (s *server) watchLock() {

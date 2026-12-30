@@ -16,7 +16,10 @@ import (
 	"time"
 )
 
-type fake struct{ locked atomic.Int32 }
+type fake struct {
+	locked atomic.Int32
+	admin  atomic.Bool
+}
 
 func say(f string, a ...any)            { fmt.Printf("ACT "+f+"\n", a...) }
 func (f *fake) Move(x, y int)           { say("move %d %d", x, y) }
@@ -69,7 +72,34 @@ func (s *server) openSaved() error            { say("open received"); return nil
 func hiddenFile(n string, _ fs.FileInfo) bool { return strings.HasPrefix(n, ".") }
 func (f *fake) Notify(t string)               { say("notify %s", t) }
 func (f *fake) OpenPage()                     { say("page") }
-func (f *fake) BluetoothAddr() string         { return "" }
+func (f *fake) Hold(k string, d bool)         { say("hold %s %v", k, d) }
+func (f *fake) PadDriver() bool               { return os.Getenv("PR_VIGEM") != "" }
+func (f *fake) NewPad() (padDevice, error) {
+	if os.Getenv("PR_VIGEM") != "ok" {
+		return nil, errors.New("The Xbox controller could not start.")
+	}
+	say("controller in")
+	return fakePad{}, nil
+}
+
+type fakePad struct{}
+
+func (fakePad) Set(s padState) error { say("controller %v", s); return nil }
+func (fakePad) Close()               { say("controller out") }
+func (f *fake) AdminWindows() string {
+	if f.admin.Load() {
+		return "on"
+	}
+	return "off"
+}
+func (f *fake) SetAdminWindows(on bool) error {
+	if os.Getenv("PR_DECLINE") != "" {
+		return errors.New("Nothing was changed, because an administrator did not approve it.")
+	}
+	f.admin.Store(on)
+	return nil
+}
+func (f *fake) BluetoothAddr() string { return "" }
 
 func main() {
 	port, _ := strconv.Atoi(os.Getenv("PR_PORT"))

@@ -99,6 +99,10 @@ func (bootWin) Open(q string) (string, error)        { return "", errNobody }
 func (bootWin) Lock() error                          { return errNobody }
 func (bootWin) AskPassword() (string, []byte, error) { return "", nil, errNobody }
 func (bootWin) Discoverable(time.Duration)           {}
+func (bootWin) Hold(string, bool)                    {}
+func (bootWin) PadDriver() bool                      { return false }
+func (bootWin) AdminWindows() string                 { return "missing" }
+func (bootWin) SetAdminWindows(bool) error           { return errNobody }
 
 type signinService struct{}
 
@@ -138,6 +142,11 @@ func (signinService) Execute(_ []string, req <-chan svc.ChangeRequest, st chan<-
 	go sharePipeLoop(s)
 	go s.listen()
 	go w.listenBluetooth(s.serve)
+	stop, ended := make(chan struct{}), make(chan struct{})
+	go func() {
+		(&inputHelpers{}).loop(stop)
+		close(ended)
+	}()
 	st <- svc.Status{State: svc.Running, Accepts: accepts}
 	for r := range req {
 		switch r.Cmd {
@@ -149,6 +158,11 @@ func (signinService) Execute(_ []string, req <-chan svc.ChangeRequest, st chan<-
 			}
 		case svc.Stop, svc.Shutdown:
 			st <- svc.Status{State: svc.StopPending}
+			close(stop)
+			select {
+			case <-ended:
+			case <-time.After(5 * time.Second):
+			}
 			log.Println("sign-in service stopped")
 			return false, 0
 		}
