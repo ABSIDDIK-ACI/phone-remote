@@ -71,6 +71,7 @@ func (f *fake) SaveDir() string               { return os.Getenv("PR_SAVE") }
 func (s *server) openSaved() error            { say("open received"); return nil }
 func hiddenFile(n string, _ fs.FileInfo) bool { return strings.HasPrefix(n, ".") }
 func (f *fake) Notify(t string)               { say("notify %s", t) }
+func (f *fake) Launch(t string) error         { say("launch %s", t); return nil }
 func (f *fake) OpenPage()                     { say("page") }
 func (f *fake) Hold(k string, d bool)         { say("hold %s %v", k, d) }
 func (f *fake) PadDriver() bool               { return os.Getenv("PR_VIGEM") != "" }

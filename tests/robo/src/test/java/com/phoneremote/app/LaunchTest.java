@@ -41,7 +41,7 @@ public class LaunchTest {
     a.onBackPressed(); assertFalse(a.isFinishing()); assertTrue(shadowOf(w).getLastEvaluatedJavascript(), shadowOf(w).getLastEvaluatedJavascript().startsWith("on(\"back\""));
     hit(b, "game", "", false); assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, a.getRequestedOrientation());
     hit(b, "sideways", true); assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, a.getRequestedOrientation()); a.onBackPressed(); assertFalse(a.isFinishing()); hit(b, "sideways", false); assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, a.getRequestedOrientation());
-    call(b, "set", "layout", "{\"shoot\":{}}"); assertTrue(shadowOf(w).getLastEvaluatedJavascript().contains("shoot"));
+    call(b, "set", "cmds", "[{\"n\":\"Mute it\"}]"); assertTrue(shadowOf(w).getLastEvaluatedJavascript().contains("Mute it")); call(b, "set", "layout", "{\"shoot\":{}}"); assertTrue(shadowOf(w).getLastEvaluatedJavascript().contains("shoot"));
     hit(b, "game", "shoot", true); c.pause().stop(); assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, a.getRequestedOrientation()); c.destroy();
   }
   @Test public void closingStaysOffTheMainThread() throws Exception {

@@ -57,3 +57,9 @@ Phone: `assets/game.js` (screens), `Pad.java` (joins fingers, tilt and gyro, sen
 Colours are variables at the top of `android/assets/index.html` and `pc/ui.html`; `data-theme` on the page picks dark or light. Blur is used only where something passes behind (bottom bar, sheets, questions), and nothing moves while the screen rests, so touches stay quick and the battery is spared. The phone keeps the choice as `dark` in its settings and also colours the system bars; the PC program keeps `theme` in its config, and follows Windows until the switch is used. The page draws behind the system bars; `edge` tells it how much room they take.
 `Link.close` never closes on the main thread: the internet connection sends a goodbye, and Android ends an app that does so there.
 Button layout (1.10): the end of `android/assets/game.js`. Only changes are stored, per arrangement (`shoot`, `drive`, `hand`), as parts of the screen, in the phone's `layout` setting.
+
+## My commands (1.11, PC and phone)
+
+`android/assets/cmds.js` keeps the user's own commands as JSON in the phone's shared settings (`cmds`), so they work with every paired PC. A command has a name, phrases, a button switch and up to 20 steps: open an app, a website, a file or folder, press keys, type text, wait, or lock and power (last step only, still asks first). Own phrases are checked before the built-in ones in `voice.js`, so the same phrase replaces a built-in command. Starting another command stops the one that is running.
+
+The PC message `go` opens a website or a full path on a drive letter. `target` in `server.go` refuses everything else: network paths, other address types and anything with arguments. It is refused while the PC is locked. The PC says `go: true` in its state, and the phone asks for an update when it is missing.

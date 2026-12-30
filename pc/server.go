@@ -9,6 +9,7 @@ import (
 	"io"
 	"log"
 	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -36,6 +37,7 @@ type platform interface {
 	PadDriver() bool            // the driver for a real game controller is there
 	NewPad() (padDevice, error) // plugs in a controller
 	Open(query string) (string, error)
+	Launch(target string) error // a checked website, file or folder
 	Lock() error
 	Power(action string) error
 	Active() bool // false while another Windows user has the screen
@@ -340,6 +342,19 @@ type msg struct {
 	V []int    `json:"v"`
 }
 
+// target checks a website, or a file or folder on one of this PC's drives. Network paths are refused,
+// because opening one hands the Windows sign-in to whoever owns the address.
+func target(q string) (string, error) {
+	q = strings.TrimSpace(strings.Trim(strings.TrimSpace(q), `"`))
+	if u, err := url.Parse(q); err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Host != "" && u.User == nil {
+		return u.String(), nil
+	}
+	if len(q) > 2 && (q[0]|32) >= 'a' && (q[0]|32) <= 'z' && q[1] == ':' && (q[2] == '\\' || q[2] == '/') && !strings.ContainsAny(q[2:], ":*?\"<>|\x00\r\n") {
+		return strings.ReplaceAll(q, "/", `\`), nil
+	}
+	return "", errors.New("Use a website address, or a full path such as C:\\Work\\Report.xlsx.")
+}
+
 func clamp(v, m int) int { return max(-m, min(m, v)) }
 
 func (s *server) handle(ses *session, m *msg) {
@@ -377,6 +392,15 @@ func (s *server) handle(ses *session, m *msg) {
 	case "open":
 		n, err := s.p.Open(m.S)
 		reply("Opening "+n, err)
+	case "go": // a website, file or folder from one of the user's own commands
+		t, err := target(m.S)
+		if err == nil && s.p.Locked() == 1 {
+			err = errors.New("Unlock the PC first.")
+		}
+		if err == nil {
+			err = s.p.Launch(t)
+		}
+		reply("", err)
 	case "lock":
 		reply("", s.p.Lock())
 	case "pow":
@@ -407,7 +431,7 @@ func (s *server) sendState(ses *session) {
 	en := len(ses.d.Sealed) > 0
 	relay := s.relayOf(ses.d)
 	s.mu.Unlock()
-	ses.c.send(map[string]any{"t": "st", "locked": s.p.Locked(), "unlock": en, "ready": s.p.UnlockReady(), "pc": s.name, "via": ses.via, "bt": s.p.BluetoothAddr(), "ips": localIPs(), "relay": relay, "pad": map[bool]string{true: "x", false: "k"}[s.p.PadDriver()], "files": s.owners == nil && ses.via != viaInternet})
+	ses.c.send(map[string]any{"t": "st", "locked": s.p.Locked(), "unlock": en, "ready": s.p.UnlockReady(), "pc": s.name, "via": ses.via, "bt": s.p.BluetoothAddr(), "ips": localIPs(), "relay": relay, "go": s.owners == nil, "pad": map[bool]string{true: "x", false: "k"}[s.p.PadDriver()], "files": s.owners == nil && ses.via != viaInternet})
 }
 
 func (s *server) watchLock() {

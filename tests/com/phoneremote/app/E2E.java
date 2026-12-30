@@ -54,9 +54,10 @@ public class E2E {
     for (String m : new String[]{"{\"t\":\"mv\",\"x\":120,\"y\":-40}", "{\"t\":\"cl\",\"b\":\"l\"}", "{\"t\":\"sc\",\"x\":0,\"y\":-120}", "{\"t\":\"laser\",\"ok\":true}", "{\"t\":\"laser\",\"ok\":false}", "{\"t\":\"tx\",\"s\":\"Hi বাংলা 😀\"}", "{\"t\":\"ky\",\"k\":\"pgdn\",\"m\":[]}"}) c.send(m);
     c.send("{\"t\":\"gp\",\"s\":\"shoot\",\"k\":\"k\",\"b\":\"wasd\",\"v\":[4096,0,255,0,32767,0,0]}"); c.send("{\"t\":\"gp\",\"s\":\"\"}");
     c.send("{\"t\":\"ky\",\"k\":\"bogus\"}"); ck(until(c, "err").getString("s").contains("bogus"), "unknown key reported");
-    if (a.length == 2) { c.send("{\"t\":\"laser\",\"ok\":true}"); Thread.sleep(3000); c.send("{\"t\":\"laser\",\"ok\":false}"); }
+    if (a.length == 2) { c.send("{\"t\":\"go\",\"s\":\"C:/none here.txt\"}"); ck(until(c, "err").getString("s").startsWith("Not found on the PC"), "a missing file is explained"); c.send("{\"t\":\"go\",\"s\":\"C:/windows/win.ini\"}"); c.send("{\"t\":\"ping\"}"); JSONObject back = new JSONObject(c.recv()); while (back.getString("t").equals("st")) back = new JSONObject(c.recv()); ck(back.getString("t").equals("pong"), "a file opens without an error"); c.send("{\"t\":\"laser\",\"ok\":true}"); Thread.sleep(3000); c.send("{\"t\":\"laser\",\"ok\":false}"); }
     if (a.length > 2) { // stand-in PC: full unlock round trip
       c.send("{\"t\":\"unlock\",\"s\":\"\"}"); ck(until(c, "unlock").getBoolean("ok"), "unlock when already open is harmless");
+      ck(s.getBoolean("go"), "PC says it opens websites and files"); c.send("{\"t\":\"go\",\"s\":\"//server/share/x.exe\"}"); ck(until(c, "err").getString("s").contains("full path"), "a network path is refused"); c.send("{\"t\":\"go\",\"s\":\"https://example.com/a\"}"); c.send("{\"t\":\"ping\"}"); until(c, "pong");
       c.send("{\"t\":\"lock\"}"); locked(c); ck(true, "lock is reported to the phone");
       c.send("{\"t\":\"unlock\",\"s\":\"\"}"); ck(!until(c, "unlock").getBoolean("ok"), "unlock before setup refused");
       HttpURLConnection h = (HttpURLConnection) new URL(a[2].replace("/#", "/api/unlock?id=" + j.getString("id") + "#")).openConnection(); h.setRequestMethod("POST"); h.setRequestProperty("X-Token", a[2].substring(a[2].indexOf('#') + 1));

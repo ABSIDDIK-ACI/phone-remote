@@ -435,6 +435,15 @@ func (w *win) Open(q string) (string, error) {
 	return n, shellOpen(names[n], "")
 }
 
+func (w *win) Launch(t string) error {
+	if !strings.Contains(t[:min(len(t), 8)], "://") {
+		if _, err := os.Stat(t); err != nil {
+			return errors.New("Not found on the PC: " + t)
+		}
+	}
+	return shellOpen(t, "")
+}
+
 func shellOpen(target, args string) error {
 	v, _ := windows.UTF16PtrFromString("open")
 	t, err := windows.UTF16PtrFromString(target)

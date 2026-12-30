@@ -44,7 +44,7 @@ function app() {
   $('ver').textContent = A.ver ? 'Phone Remote ' + A.ver : '';
   $('nethelp').textContent = A.net ? 'Internet is ready. Automatic uses it when the PC is not nearby. Unlocking from far away always asks for your fingerprint.' : 'To reach the PC from anywhere, turn on Internet in Phone Remote on the PC, then connect once nearby.';
   $('air').hidden = !A.gyro; if (!A.gyro) { $('aimt').textContent = 'Drag to point'; $('aims').textContent = 'This phone has no gyroscope'; }
-  Q('[data-lang]').forEach(b => b.classList.toggle('sel', b.dataset.lang === A.lang)); examples(); lock(); files(); drawPCs();
+  Q('[data-lang]').forEach(b => b.classList.toggle('sel', b.dataset.lang === A.lang)); examples(); lock(); files(); drawPCs(); commands();
 }
 function drawPCs() { if (!$('pcs').hidden && !picking) $('pclist').replaceChildren(...pcList(A.pcs, p => { $('pcs').hidden = true; if (p.slot === A.slot) return; const f = () => Phone.show(p.slot); F.syncing || F.list.some(m => m.state === 'run' || m.state === 'wait') ? ask('Switch to ' + p.name + '?', 'Files are still being copied with ' + A.pc + '. Switching stops that.', 'Switch', f) : f(); })); }
 function pc(m) {
@@ -161,7 +161,8 @@ $('mic').onclick = () => { if (live) { Phone.stopListening(); return; } mic(true
 Q('[data-lang]').forEach(b => b.onclick = () => Phone.set('lang', b.dataset.lang));
 function voice(o) {
   if (o.s === 'partial') $('heard').textContent = o.x; if (o.s === 'error') { mic(false); $('heard').textContent = o.x; }
-  if (o.s !== 'final') return; mic(false); const r = parseVoice(o.all); $('heard').textContent = r ? r.said : o.x;
+  if (o.s !== 'final') return; mic(false); const own = ownCommand(o.all); if (own) { $('heard').textContent = own.said; $('did').textContent = own.c.n; return runCommand(own.c); }
+  const r = parseVoice(o.all); $('heard').textContent = r ? r.said : o.x;
   if (!r) { $('did').textContent = 'Not a command. Try one from the list below.'; return; }
   $('did').textContent = r.label; const a = r.act; if (a.do === 'unlock') unlock(); else if (a.do === 'power') power(a.a); else (a.list || [a]).forEach(send);
 }

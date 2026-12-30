@@ -332,7 +332,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         JSONArray pcs = new JSONArray();
         try { for (String s : vault.pcs()) pcs.put(new JSONObject().put("slot", s).put("name", vault.at(s).name())); } catch (JSONException e) { throw new IllegalStateException(e); }
         emit("app", "paired", vault.paired(), "pc", vault.paired() ? vault.name() : "", "slot", vault.slot, "pcs", pcs, "link", state, "via", via, "why", why, "mode", p.getString("mode", "auto"),
-            "guard", g.getBoolean("guard", true), "dark", g.getBoolean("dark", true), "speed", g.getInt("speed", 5), "gspeed", g.getInt("gspeed", 5), "aspeed", g.getInt("aspeed", 5), "tiltdeg", g.getInt("tiltdeg", 35), "gmode", g.getString("gmode", "auto"), "gkeys", g.getString("gkeys", "wasd"), "layout", g.getString("layout", "{}"), "lang", g.getString("lang", "en-US"),
+            "guard", g.getBoolean("guard", true), "dark", g.getBoolean("dark", true), "speed", g.getInt("speed", 5), "gspeed", g.getInt("gspeed", 5), "aspeed", g.getInt("aspeed", 5), "tiltdeg", g.getInt("tiltdeg", 35), "gmode", g.getString("gmode", "auto"), "gkeys", g.getString("gkeys", "wasd"), "layout", g.getString("layout", "{}"), "cmds", g.getString("cmds", "[]"), "lang", g.getString("lang", "en-US"),
             "bt", !p.getString("bt", "").isEmpty(), "net", link.hasRelay(), "ver", version(), "hasUnlock", vault.hasUnlock(), "gyro", sensors.getDefaultSensor(Sensor.TYPE_GYROSCOPE) != null);
     }
 
@@ -645,7 +645,7 @@ public class MainActivity extends Activity implements SensorEventListener {
                     case "guard": e.putBoolean(k, v.equals("true")); break;
                     case "dark": e.putBoolean(k, v.equals("true")); theme(v.equals("true")); break;
                     case "speed": case "gspeed": case "aspeed": case "tiltdeg": e.putInt(k, Integer.parseInt(v)); break;
-                    case "lang": case "mode": case "gmode": case "gkeys": case "layout": e.putString(k, v); break;
+                    case "lang": case "mode": case "gmode": case "gkeys": case "layout": case "cmds": e.putString(k, v); break;
                     default: return;
                 }
                 e.commit();

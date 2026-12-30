@@ -51,5 +51,6 @@
   }
   // The recogniser offers several guesses; use the first one that is a command.
   root.parseVoice = all => { for (const s of all) { const r = parse(s); if (r) return { ...r, said: s }; } return null; };
+  root.parseVoice.plain = N;
   if (typeof module !== 'undefined') module.exports = root.parseVoice;
 })(typeof window === 'undefined' ? globalThis : window);

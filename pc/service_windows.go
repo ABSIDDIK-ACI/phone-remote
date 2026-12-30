@@ -96,6 +96,7 @@ func (bootWin) Laser(on bool)                        {}
 func (bootWin) Text(s string)                        {}
 func (bootWin) Key(k string, m []string) error       { return errNobody }
 func (bootWin) Open(q string) (string, error)        { return "", errNobody }
+func (bootWin) Launch(string) error                  { return errNobody }
 func (bootWin) Lock() error                          { return errNobody }
 func (bootWin) AskPassword() (string, []byte, error) { return "", nil, errNobody }
 func (bootWin) Discoverable(time.Duration)           {}

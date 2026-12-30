@@ -4,7 +4,42 @@ H=os.path.dirname(os.path.dirname(os.path.abspath(__file__))); OUT='/tmp/shots';
 def ck(c,m):
     print('ok  ' if c else 'FAIL',m); c or bad.append(m)
 MOCK="""window.LOG=[];window.Phone=new Proxy({},{get:(t,k)=>(...a)=>{LOG.push([k,...a]);return true}});"""
-app=dict(paired=True,pc='Office PC',link='connected',via='Wi-Fi',why='',mode='auto',guard=True,speed=5,gspeed=5,lang='en-US',bt=True,hasUnlock=True,gyro=True,ver='1.10.0',slot='pc',pcs=[dict(slot='pc',name='Office PC')])
+app=dict(paired=True,pc='Office PC',link='connected',via='Wi-Fi',why='',mode='auto',guard=True,speed=5,gspeed=5,lang='en-US',bt=True,hasUnlock=True,gyro=True,ver='1.11.0',slot='pc',pcs=[dict(slot='pc',name='Office PC')])
+async def cmds(b):
+    c=await b.new_context(viewport=dict(width=384,height=780),has_touch=True,is_mobile=True,device_scale_factor=2); p=await c.new_page(); errs=[]
+    p.on('pageerror',lambda e:errs.append(str(e))); await p.add_init_script(MOCK); url='file://'+H+'/android/assets/index.html'; await p.goto(url)
+    on=lambda t,o:p.evaluate('([t,o])=>on(t,o)',[t,o])
+    log=lambda:p.evaluate("()=>{const l=LOG.map(x=>x[0]==='send'?JSON.parse(x[1]):x);LOG.length=0;return l}")
+    sends=lambda l:[i for i in l if isinstance(i,dict)]
+    say=lambda *t:on('voice',dict(s='final',x=t[0],all=list(t))); st=dict(t='st',locked=0,unlock=True,go=True)
+    await on('app',{**app,'cmds':'[]'}); await on('pc',st); await p.click('nav [data-p=keys]'); ck(await p.is_visible('#mynone'),'explains when there are none'); await p.wait_for_timeout(500); await p.screenshot(path=OUT+'/c_keys0.png')
+    await p.click('#p-keys .mine' if await p.locator('#p-keys').count() else '.pg.on .mine'); ck(await p.is_visible('#cform') and await p.is_hidden('#cdel'),'first command opens the form')
+    await p.click('#cok'); ck('name' in await p.inner_text('#cerr'),'a name is needed'); await p.fill('#cname','Start work'); await p.click('#cok'); ck('Step 1 is empty' in await p.inner_text('#cerr'),'an empty step is refused')
+    await p.fill('#csay','Start work, কাজ শুরু'); await p.fill('.step >> nth=0 >> input','Excel')
+    await p.click('#cstep'); await p.select_option('.step >> nth=1 >> select','web'); await p.fill('.step >> nth=1 >> input','not a site'); await p.click('#cok'); ck('website' in await p.inner_text('#cerr'),'a wrong address is refused'); await p.fill('.step >> nth=1 >> input','example.com/a')
+    await p.click('#cstep'); await p.select_option('.step >> nth=2 >> select','file'); await p.fill('.step >> nth=2 >> input','report.xlsx'); await p.click('#cok'); ck('full path' in await p.inner_text('#cerr'),'a bare file name is refused'); await p.fill('.step >> nth=2 >> input','"D:\\Work\\Sales.xlsx"')
+    await p.click('#cstep'); await p.select_option('.step >> nth=3 >> select','key'); await p.click('.step >> nth=3 >> text=Ctrl'); await p.click('.step >> nth=3 >> text=Shift'); await p.select_option('.step >> nth=3 >> select >> nth=1','n')
+    await p.click('#cstep'); await p.select_option('.step >> nth=4 >> select','wait'); await p.select_option('.step >> nth=4 >> select >> nth=1','1')
+    await p.click('#cstep'); await p.select_option('.step >> nth=5 >> select','text'); await p.fill('.step >> nth=5 >> input','Hello, Rahim'); await p.wait_for_timeout(400)
+    fits="()=>document.documentElement.scrollWidth<=innerWidth&&[...document.querySelectorAll('.full:not([hidden])')].every(f=>f.scrollWidth<=f.clientWidth+1&&[...f.querySelectorAll('button,select,input')].every(b=>b.offsetParent===null||(b.getBoundingClientRect().right<=innerWidth&&(b.tagName!=='BUTTON'||b.scrollWidth<=b.clientWidth+1))))"
+    await p.screenshot(path=OUT+'/c_form.png'); await p.set_viewport_size(dict(width=340,height=600)); ck(await p.evaluate(fits),'small phone fits: form'); await p.screenshot(path=OUT+'/c_form_small.png'); await p.set_viewport_size(dict(width=384,height=780))
+    want=[{'t':'open','s':'Excel'},{'t':'go','s':'https://example.com/a'},{'t':'go','s':'D:\\Work\\Sales.xlsx'},{'t':'ky','k':'n','m':['ctrl','shift']},{'t':'tx','s':'Hello, Rahim'}]
+    await log(); await p.click('#ctest'); await p.wait_for_timeout(6200); l=sends(await log()); ck(l==want,'test runs every step in order '+('' if l==want else str(l)))
+    await p.click('#cok'); l=await log(); sv=[i[2] for i in l if isinstance(i,list) and i[:2]==['set','cmds']]; ck(len(sv)==1 and await p.is_visible('#cmds'),'saved'); await p.wait_for_timeout(400); await p.screenshot(path=OUT+'/c_list.png')
+    await p.click('#cadd'); await p.fill('#cname','Quiet'); await p.fill('#csay','start  WORK'); await p.select_option('.step select >> nth=0','key'); await p.select_option('.step select >> nth=1','mute'); await p.click('#cok'); ck('already uses' in await p.inner_text('#cerr'),'the same phrase twice is refused')
+    await p.fill('#csay','lock'); await p.click('#cok'); await p.click('#cadd'); await p.fill('#cname','Night'); await p.fill('#csay','good night'); await p.uncheck('#cbtn'); await p.select_option('.step select >> nth=0','power'); await p.select_option('.step select >> nth=1','shutdown'); await p.click('#cstep'); await p.fill('.step >> nth=1 >> input','x'); await p.click('#cok'); ck('last step' in await p.inner_text('#cerr'),'power has to come last'); await p.click('.step >> nth=1 >> .x'); await p.click('#cok')
+    l=await log(); sv=[i[2] for i in l if isinstance(i,list) and i[:2]==['set','cmds']]; ck(len(json.loads(sv[-1]))==3,'three commands')
+    await p.reload(); await on('app',{**app,'cmds':sv[-1]}); await on('pc',st); await p.click('nav [data-p=keys]'); ck(await p.locator('#mybtns button').all_inner_texts()==['Start work','Quiet'],'only chosen ones are buttons'); await p.wait_for_timeout(500); await p.screenshot(path=OUT+'/c_keys.png'); await log()
+    await p.click('#mybtns >> text=Quiet'); ck(sends(await log())==[{'t':'ky','k':'mute','m':[]}],'button works')
+    await p.click('nav [data-p=voice]'); await p.wait_for_timeout(500); await p.screenshot(path=OUT+'/c_voice.png'); ck('Start work' in await p.inner_text('#mysay'),'own phrases are listed'); m=await p.locator('#mic').bounding_box(); ck(abs(m['width']-m['height'])<1,'mic button stays round')
+    await say('lock'); ck(sends(await log())==[{'t':'ky','k':'mute','m':[]}],'own phrase replaces a built-in one'); await say('next slide'); ck(len(sends(await log()))==1,'built-in ones still work')
+    await say('xx','কাজ শুরু'); await say('Lock.'); await p.wait_for_timeout(1800); ck(sends(await log())==[want[0],{'t':'ky','k':'mute','m':[]}],'a new command stops the one before')
+    await say('Good night'); ck(sends(await log())==[] and await p.is_visible('#ask'),'shutting down asks first'); await p.click('#askyes'); ck(sends(await log())==[{'t':'pow','s':'shutdown'}],'then does it')
+    await on('pc',{**st,'locked':1}); await say('lock'); ck(sends(await log())==[],'nothing is sent to a locked PC'); await on('pc',{k:v for k,v in st.items() if k!='go'}); await say('start work'); ck(sends(await log())==[] and 'Update' in await p.inner_text('#toast'),'an older PC program is explained'); await on('pc',st)
+    await p.set_viewport_size(dict(width=340,height=600))
+    for t in ('keys','voice'): await p.click(f'nav [data-p={t}]'); ck(await p.evaluate("()=>document.documentElement.scrollWidth<=innerWidth&&[...document.querySelectorAll('.pg.on button')].every(b=>b.scrollWidth<=b.clientWidth+1)"),'small phone fits with commands: '+t)
+    await p.click('.pg.on .mine'); ck(await p.evaluate(fits),'small phone fits: list'); await p.click('#clist >> text=Quiet'); ck(await p.input_value('#csay')=='lock' and await p.is_visible('#cdel'),'opens for changing'); await p.fill('#cname','Silent'); await p.click('#cok'); await p.click('#clist >> text=Night'); await p.click('#cdel'); await p.click('#askyes'); l=await log(); sv=[i[2] for i in l if isinstance(i,list) and i[:2]==['set','cmds']]; ck([x['n'] for x in json.loads(sv[-1])]==['Start work','Silent'],'changed and removed')
+    await p.click('#cclose'); ck(await p.is_hidden('#cmds'),'closes'); await on('app',{**app,'cmds':'broken'}); ck(await p.locator('#mybtns button').count()==0,'broken settings do no harm'); ck(not errs,'no page errors '+str(errs))
 async def phone(b):
     c=await b.new_context(viewport=dict(width=384,height=780),has_touch=True,is_mobile=True,device_scale_factor=2); p=await c.new_page(); errs=[]
     p.on('pageerror',lambda e:errs.append(str(e))); await p.add_init_script(MOCK); await p.goto('file://'+H+'/android/assets/index.html')
@@ -131,7 +166,7 @@ async def pc(b):
         await p.click('text=Set up unlock'); await p.wait_for_timeout(400); ck('Open the app on the phone' in await p.inner_text('#msg'),'PC explains when phone is away'); await p.click('text=Remove'); await p.click('text=Remove this phone?'); await p.wait_for_timeout(1300); ck('No phone has been added' in await p.inner_text('#list'),'PC removes phone'); ck(not errs,'no PC page errors '+str(errs))
         qr=await p.get_attribute('#qr','src'); import base64; open('/tmp/shots/qr.png','wb').write(base64.b64decode(qr.split(',')[1]))
     finally: d.kill()
-PARTS=dict(phone=phone,pc=pc,games=games)
+PARTS=dict(phone=phone,pc=pc,games=games,cmds=cmds)
 async def main():
     async with async_playwright() as pw:
         b=await pw.chromium.launch(executable_path=os.environ.get('CH')); await asyncio.gather(*[f(b) for n,f in PARTS.items() if os.environ.get("ONLY",n)==n]); await b.close()

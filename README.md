@@ -21,6 +21,7 @@ It works over the same Wi-Fi or hotspot, over Bluetooth alone, and, if you set i
 - **Fingerprint unlock.** The first unlock needs a finger. After that a tap is enough until the PC has been locked for an hour. The app asks for the finger again when the unlock goes over the internet or follows a restart.
 - **Home-screen widget** that locks and unlocks the PC.
 - **Voice commands and dictation** in English and Bangla.
+- **My commands**: your own voice phrases and one-tap buttons that open apps, websites and files, press shortcuts and type text, several steps in a row.
 - **File sharing and folder sync**, over Wi-Fi, a hotspot or Bluetooth only. Files are copied, never moved, deleted or overwritten. Failed files can be retried one by one or all together.
 - **Several PCs and several phones.** One phone can control more than one PC, and one PC can have more than one phone.
 

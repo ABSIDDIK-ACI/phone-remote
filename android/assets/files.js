@@ -78,4 +78,3 @@ $('sadd').onclick = () => { two = {}; $('ferr').textContent = ''; form(); $('sfo
 $('flocal').onclick = () => choose(false, p => { two.l = p; form(); }); $('fremote').onclick = () => choose(true, p => { two.r = p; form(); });
 $('fstart').onclick = async () => { $('fstart').disabled = true; const o = await req('addSync', two.l, two.r, $('fdir').value); form(); if (o.err) $('ferr').textContent = o.err; else { $('sform').hidden = true; toast('Sync is on.'); } };
 Q('nav button').forEach(b => b.addEventListener('click', () => { if (adding) return; $('sform').hidden = $('pick').hidden = true; files(); }));
-Phone.ready();
