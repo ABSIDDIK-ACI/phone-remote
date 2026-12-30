@@ -1,0 +1,4 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="300dp" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:padding="24dp">
+  <ProgressBar android:id="@+id/busy" android:layout_width="28dp" android:layout_height="28dp" android:layout_marginEnd="18dp"/>
+  <TextView android:id="@+id/text" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:textColor="#EDF3EE" android:textSize="17sp" android:accessibilityLiveRegion="polite"/>
+</LinearLayout>

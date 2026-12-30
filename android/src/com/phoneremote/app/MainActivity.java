@@ -1,0 +1,559 @@
+package com.phoneremote.app;
+
+import android.Manifest;
+import android.annotation.SuppressLint;
+import android.app.*;
+import android.content.*;
+import android.content.pm.PackageManager;
+import android.graphics.*;
+import android.hardware.*;
+import android.hardware.biometrics.BiometricManager;
+import android.hardware.biometrics.BiometricPrompt;
+import android.net.Uri;
+import android.os.*;
+import android.security.keystore.KeyPermanentlyInvalidatedException;
+import android.speech.*;
+import android.view.*;
+import android.webkit.*;
+import android.widget.FrameLayout;
+import java.util.*;
+import javax.crypto.Cipher;
+import org.json.*;
+
+public class MainActivity extends Activity implements SensorEventListener {
+    private static final int SCAN = 1, GUARD = 2, BT_ON = 3, PICK = 4, P_CAM = 11, P_MIC = 12, P_BT = 13, P_FILES = 14;
+    private WebView web;
+    // These three belong together and change when the user switches to another PC.
+    private volatile Vault vault;
+    private volatile Link link;
+    private volatile PhoneFiles phone;
+    private final java.util.concurrent.ExecutorService work = java.util.concurrent.Executors.newCachedThreadPool();
+    private final List<java.util.function.Consumer<PhoneFiles>> shared = new ArrayList<>(); // from other apps, waiting for the app to open
+    private final Map<String, List<Files.Move>> unsent = new HashMap<>(); // for each PC that is not shown now
+    private volatile long synced;
+    private volatile boolean telling;
+    private SensorManager sensors;
+    private final Pointer pointer = new Pointer();
+    private SpeechRecognizer speech;
+    private String lang = "en-US";
+    private boolean ready, open, guarding, volKeys, visible;
+    private long left;
+    private String state = "stopped", via = "", why = "";
+
+    @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        attach(vault(null));
+        if (b == null) take(getIntent());
+        sensors = getSystemService(SensorManager.class);
+        FrameLayout root = new FrameLayout(this);
+        web = new WebView(this);
+        web.setBackgroundColor(getColor(R.color.bg));
+        web.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setTextZoom(100);
+        s.setAllowContentAccess(false);
+        web.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) { return true; }
+        });
+        web.addJavascriptInterface(new Bridge(), "Phone");
+        root.addView(web);
+        setContentView(root);
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+            root.setOnApplyWindowInsetsListener((v, i) -> {
+                Insets x = i.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+                v.setPadding(x.left, x.top, x.right, x.bottom);
+                return WindowInsets.CONSUMED;
+            });
+        }
+        getWindow().setStatusBarColor(getColor(R.color.bg));
+        getWindow().setNavigationBarColor(getColor(R.color.bg));
+        web.loadUrl("file:///android_asset/index.html");
+    }
+
+    Vault vault(String slot) { return new Vault(this, slot); }
+
+    // ---- several PCs ----
+    /** Works with this PC from now on. The link is started separately. */
+    private void attach(Vault v) {
+        if (link != null) { link.stop(); phone.files.close(); gyro(false); unsent.put(vault.slot, phone.files.failed()); }
+        vault = v;
+        state = "stopped";
+        via = why = "";
+        synced = 0;
+        Ear e = new Ear(v);
+        link = e.link = new Link(getApplicationContext(), v, e);
+        phone = new PhoneFiles(getApplicationContext(), v, link, this::filesChanged);
+        link.browse = phone::open;
+        phone.resync = this::sync;
+        List<Files.Move> l = unsent.remove(v.slot);
+        if (l != null && v.paired()) phone.files.adopt(l);
+        PhoneFiles.schedule(getApplicationContext(), v);
+        UnlockWidget.refresh(getApplicationContext());
+    }
+
+    private void show(String slot) {
+        if (slot.equals(vault.slot) || !vault.pcs().contains(slot)) return;
+        Vault v = vault(slot);
+        v.select();
+        attach(v);
+        if (visible && open) link.start();
+        push();
+        tellFiles();
+    }
+
+    private void remove(String slot) {
+        if (!vault.pcs().contains(slot)) return;
+        boolean mine = slot.equals(vault.slot);
+        if (mine) link.stop();
+        Vault v = vault(slot);
+        PhoneFiles.forget(this, v);
+        v.forget();
+        unsent.remove(slot);
+        if (mine) { attach(vault(null)); if (visible && open) link.start(); }
+        else { PhoneFiles.schedule(getApplicationContext(), vault); UnlockWidget.refresh(getApplicationContext()); }
+        push();
+        tellFiles();
+    }
+
+    /** Listens to one link. What a PC says after the user switched away from it no longer counts. */
+    private final class Ear implements Link.Listener {
+        final Vault v;
+        Link link;
+        Ear(Vault v) { this.v = v; }
+        @Override public void onLink(String s, String a, String w) { runOnUiThread(() -> { if (link == MainActivity.this.link) MainActivity.this.onLink(s, a, w); }); }
+        @Override public void onMessage(JSONObject m) {
+            if (m.optString("t").equals("pass")) { try { v.savePass(Vault.unb64(m.getString("s"))); } catch (Exception e) { /* the finger is asked for next time */ } }
+            else runOnUiThread(() -> { if (link == MainActivity.this.link) MainActivity.this.onMessage(m); });
+        }
+    }
+
+    // ---- screen in, screen out ----
+    @Override protected void onStart() {
+        super.onStart();
+        visible = true;
+        if (guarding) return;
+        boolean guard = !vault.pcs().isEmpty() && vault.g.getBoolean("guard", true) && getSystemService(KeyguardManager.class).isDeviceSecure();
+        if (!guard || open && SystemClock.elapsedRealtime() - left < 60000) enter(); else guard();
+    }
+
+    @Override protected void onStop() {
+        super.onStop();
+        visible = false;
+        left = SystemClock.elapsedRealtime();
+        gyro(false);
+        if (speech != null) speech.cancel();
+        if (!phone.busy()) link.stop(); // otherwise when the last file is done
+    }
+
+    @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); take(i); if (open && visible) sendShared(); }
+
+    // ---- files ----
+    /** Files or text from Android's Share menu. */
+    @SuppressWarnings("deprecation")
+    private void take(Intent i) {
+        String a = i == null ? null : i.getAction();
+        if (!Intent.ACTION_SEND.equals(a) && !Intent.ACTION_SEND_MULTIPLE.equals(a) || (i.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return;
+        List<Uri> l = new ArrayList<>();
+        if (a.equals(Intent.ACTION_SEND)) { android.os.Parcelable u = i.getParcelableExtra(Intent.EXTRA_STREAM); if (u instanceof Uri) l.add((Uri) u); }
+        else { ArrayList<android.os.Parcelable> m = i.getParcelableArrayListExtra(Intent.EXTRA_STREAM); if (m != null) for (android.os.Parcelable u : m) if (u instanceof Uri) l.add((Uri) u); }
+        for (Uri u : l) if (usable(u)) shared.add(f -> f.sendUri(u));
+        CharSequence t = i.getCharSequenceExtra(Intent.EXTRA_TEXT);
+        if (l.isEmpty() && t != null) { String s = t.toString(); shared.add(f -> f.sendText(s)); }
+        setIntent(new Intent(Intent.ACTION_MAIN));
+    }
+
+    /** Only what another app hands over. A path could point at this app's own data. */
+    private boolean usable(Uri u) { return "content".equals(u.getScheme()) && u.getAuthority() != null && !u.getAuthority().contains(getPackageName()); }
+
+    private void sendShared() {
+        if (shared.isEmpty() || !ready) return;
+        if (vault.pcs().size() > 1) { emit("choose", "n", shared.size()); return; } // the answer comes with shareTo
+        sendWaiting();
+    }
+
+    private void sendWaiting() {
+        List<java.util.function.Consumer<PhoneFiles>> l = new ArrayList<>(shared);
+        shared.clear();
+        if (l.isEmpty()) return;
+        if (!vault.paired()) { emit("toast", "s", "Add your PC first, then share again."); return; }
+        emit("files");
+        sendAll(l);
+    }
+
+    private void sendAll(List<java.util.function.Consumer<PhoneFiles>> l) {
+        if (link.far() && state.equals("connected")) { emit("toast", "s", "Files are copied only near the PC. Use the same Wi-Fi, a hotspot or Bluetooth."); return; }
+        PhoneFiles f = phone;
+        work.execute(() -> { for (java.util.function.Consumer<PhoneFiles> r : l) r.accept(f); });
+    }
+
+    /** Many small steps become a few updates a second. */
+    private void filesChanged() {
+        if (telling) return;
+        telling = true;
+        web.postDelayed(() -> {
+            telling = false;
+            boolean busy = phone.busy();
+            if (busy && visible) TransferService.start(getApplicationContext());
+            if (!busy) { TransferService.stop(getApplicationContext()); if (!visible) link.stop(); }
+            tellFiles();
+        }, 250);
+    }
+
+    private void tellFiles() {
+        try { emit("moves", new JSONObject().put("list", phone.files.list()).put("syncs", phone.syncs()).put("syncing", phone.syncing()).put("access", PhoneFiles.access(this)).put("browse", vault.p.getBoolean("browse", false))); }
+        catch (JSONException e) { throw new IllegalStateException(e); }
+    }
+
+    private void sync() { synced = SystemClock.elapsedRealtime(); PhoneFiles f = phone; work.execute(() -> { if (!f.syncAll()) synced = 0; }); }
+
+    private final Runnable tick = new Runnable() {
+        public void run() {
+            if (!visible) return;
+            if (phone.files.ready() && !phone.syncing() && (synced == 0 || SystemClock.elapsedRealtime() - synced > PhoneFiles.EVERY)) sync();
+            web.postDelayed(this, 2000);
+        }
+    };
+
+    @SuppressLint("InlinedApi")
+    private void allowFiles() {
+        if (Build.VERSION.SDK_INT < 30) { requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE, Manifest.permission.READ_EXTERNAL_STORAGE}, P_FILES); return; }
+        try { startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + getPackageName()))); }
+        catch (ActivityNotFoundException e) { startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)); }
+    }
+
+    private interface Job { JSONObject run() throws Exception; }
+    /** Answers the page later, with the number it gave. */
+    private void answer(int n, Job j) {
+        work.execute(() -> {
+            JSONObject o;
+            try { o = j.run(); } catch (Exception e) { o = new JSONObject(); try { o.put("err", e instanceof Files.Failed ? e.getMessage() : "That did not work."); } catch (JSONException x) { return; } }
+            try { emit("answer", o.put("id", n)); } catch (JSONException x) { throw new IllegalStateException(x); }
+        });
+    }
+
+    @Override protected void onDestroy() { super.onDestroy(); if (speech != null) speech.destroy(); link.stop(); phone.files.close(); work.shutdownNow(); TransferService.stop(getApplicationContext()); ready = false; web.destroy(); }
+
+    private void enter() {
+        open = true;
+        web.setVisibility(View.VISIBLE);
+        link.start();
+        push();
+        web.removeCallbacks(tick);
+        web.post(tick);
+        link.caps(); // the permission may have changed meanwhile
+        tellFiles();
+        sendShared();
+        // Without this permission Android hides Bluetooth from the app. Ask once; the connection bar asks again on a tap.
+        if (vault.paired() && !link.canBluetooth() && !vault.g.getBoolean("btAsked", false) && link.wantsBluetooth()) askBluetooth(null, false);
+    }
+
+    private Runnable afterBt;
+    private boolean anyway; // also when the answer is no
+    private void askBluetooth(Runnable then, boolean always) {
+        afterBt = then;
+        anyway = always;
+        vault.g.edit().putBoolean("btAsked", true).apply();
+        requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT}, P_BT);
+    }
+
+    @SuppressLint("MissingPermission")
+    private void useBluetooth() {
+        if (!link.canBluetooth()) { askBluetooth(this::useBluetooth, false); return; }
+        android.bluetooth.BluetoothManager m = getSystemService(android.bluetooth.BluetoothManager.class);
+        if (m == null || m.getAdapter() == null) { emit("toast", "s", "This phone has no Bluetooth."); return; }
+        if (!m.getAdapter().isEnabled()) { startActivityForResult(new Intent(android.bluetooth.BluetoothAdapter.ACTION_REQUEST_ENABLE), BT_ON); return; }
+        link.stop();
+        link.mayPair = true;
+        link.start();
+    }
+
+    private void guard() {
+        open = false;
+        web.setVisibility(View.INVISIBLE);
+        if (Build.VERSION.SDK_INT >= 30) {
+            new BiometricPrompt.Builder(this).setTitle("Open Phone Remote")
+                .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK | BiometricManager.Authenticators.DEVICE_CREDENTIAL).build()
+                .authenticate(new CancellationSignal(), getMainExecutor(), new BiometricPrompt.AuthenticationCallback() {
+                    @Override public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult r) { if (visible) enter(); else { open = true; left = SystemClock.elapsedRealtime(); } }
+                    @Override public void onAuthenticationError(int c, CharSequence m) { if (visible) finish(); }
+                });
+        } else {
+            guarding = true;
+            startActivityForResult(getSystemService(KeyguardManager.class).createConfirmDeviceCredentialIntent("Open Phone Remote", null), GUARD);
+        }
+    }
+
+    // ---- messages to the page ----
+    private void emit(String type, JSONObject o) {
+        runOnUiThread(() -> { if (ready) web.evaluateJavascript("on(" + JSONObject.quote(type) + "," + o + ")", null); });
+    }
+
+    private void emit(String type, Object... kv) {
+        JSONObject o = new JSONObject();
+        try { for (int i = 0; i < kv.length; i += 2) o.put((String) kv[i], kv[i + 1]); } catch (JSONException e) { throw new IllegalStateException(e); }
+        emit(type, o);
+    }
+
+    private String version() {
+        try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (android.content.pm.PackageManager.NameNotFoundException e) { return ""; }
+    }
+
+    private void push() {
+        SharedPreferences p = vault.p, g = vault.g;
+        JSONArray pcs = new JSONArray();
+        try { for (String s : vault.pcs()) pcs.put(new JSONObject().put("slot", s).put("name", vault.at(s).name())); } catch (JSONException e) { throw new IllegalStateException(e); }
+        emit("app", "paired", vault.paired(), "pc", vault.paired() ? vault.name() : "", "slot", vault.slot, "pcs", pcs, "link", state, "via", via, "why", why, "mode", p.getString("mode", "auto"),
+            "guard", g.getBoolean("guard", true), "speed", g.getInt("speed", 5), "gspeed", g.getInt("gspeed", 5), "lang", g.getString("lang", "en-US"),
+            "bt", !p.getString("bt", "").isEmpty(), "net", link.hasRelay(), "ver", version(), "hasUnlock", vault.hasUnlock(), "gyro", sensors.getDefaultSensor(Sensor.TYPE_GYROSCOPE) != null);
+    }
+
+    private void onLink(String s, String v, String w) { state = s; via = v; why = w; web.setKeepScreenOn(s.equals("connected")); push(); }
+
+    private void onMessage(JSONObject m) {
+        if (m.optString("t").equals("enroll")) enroll(m.optString("s"));
+        else if (m.optString("need").equals("finger")) runOnUiThread(() -> { vault.dropPass(); emit("unlockEnd"); unlockFinger(); });
+        else { emit("pc", m); if (m.has("relay")) runOnUiThread(this::push); }
+    }
+
+    // ---- fingerprint ----
+    private void enroll(String secret) {
+        Vault vault = this.vault; // the answer belongs to this PC
+        Link link = this.link;
+        Runnable no = () -> { link.send("{\"t\":\"enrolled\",\"ok\":false}"); emit("toast", "s", "Fingerprint unlock was not set up."); };
+        try {
+            Finger.ask(this, "Set up fingerprint unlock", "For " + vault.name(), vault.sealer(), c -> {
+                vault.saveUnlock(c, Vault.unb64(secret));
+                link.send("{\"t\":\"enrolled\",\"ok\":true}");
+                emit("toast", "s", "Fingerprint unlock is ready.");
+                push();
+            }, no);
+        } catch (Exception e) {
+            emit("toast", "s", "Add a fingerprint in the phone's Settings first, then set up unlock again.");
+            link.send("{\"t\":\"enrolled\",\"ok\":false}");
+        }
+    }
+
+    /** A tap is enough while the PC still accepts the last pass; otherwise the PC asks for the finger. */
+    private void unlock() {
+        byte[] pass = vault.hasUnlock() && state.equals("connected") && !link.far() ? vault.pass() : null;
+        if (pass == null) { unlockFinger(); return; }
+        link.send("{\"t\":\"quick\",\"s\":\"" + Vault.b64(pass) + "\"}");
+        emit("unlocking");
+    }
+
+    private void unlockFinger() {
+        Vault vault = this.vault;
+        Link link = this.link;
+        if (!vault.hasUnlock()) { emit("toast", "s", "On the PC, open Phone Remote and choose Set up unlock."); return; }
+        try {
+            Finger.ask(this, "Unlock " + vault.name(), "Touch the fingerprint sensor", vault.opener(), c -> {
+                boolean sent = link.send(new JSONObject().put("t", "unlock").put("s", Vault.b64(vault.openUnlock(c))).toString());
+                emit(sent ? "unlocking" : "toast", "s", "Not connected to the PC.");
+            }, () -> emit("unlockEnd"));
+        } catch (KeyPermanentlyInvalidatedException e) {
+            emit("toast", "s", "The fingerprints on this phone changed. Set up unlock again on the PC.");
+        } catch (Exception e) {
+            emit("toast", "s", "Set up unlock again on the PC.");
+        }
+    }
+
+    // ---- gyro pointer ----
+    private void gyro(boolean on) {
+        sensors.unregisterListener(this);
+        if (!on) return;
+        pointer.reset();
+        pointer.gain = 350 + 210 * vault.g.getInt("gspeed", 5);
+        sensors.registerListener(this, sensors.getDefaultSensor(Sensor.TYPE_GYROSCOPE), 10000);
+        Sensor g = sensors.getDefaultSensor(Sensor.TYPE_GRAVITY);
+        sensors.registerListener(this, g != null ? g : sensors.getDefaultSensor(Sensor.TYPE_ACCELEROMETER), 20000);
+    }
+
+    @Override public void onSensorChanged(SensorEvent e) {
+        if (e.sensor.getType() == Sensor.TYPE_GYROSCOPE) { int[] d = pointer.turn(e.values[0], e.values[1], e.values[2], e.timestamp); link.move(d[0], d[1]); }
+        else pointer.gravity(e.values[0], e.values[1], e.values[2]);
+    }
+    @Override public void onAccuracyChanged(Sensor s, int a) { }
+
+    // Volume keys turn slides while the Present page is open.
+    @Override public boolean dispatchKeyEvent(KeyEvent e) {
+        int k = e.getKeyCode();
+        if (volKeys && open && (k == KeyEvent.KEYCODE_VOLUME_UP || k == KeyEvent.KEYCODE_VOLUME_DOWN)) {
+            if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) emit("vol", "next", k == KeyEvent.KEYCODE_VOLUME_DOWN);
+            return true;
+        }
+        return super.dispatchKeyEvent(e);
+    }
+
+    // ---- voice ----
+    private void listen() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, P_MIC); return; }
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) { emit("voice", "s", "error", "x", "This phone has no speech recognition. Install or enable the Google app."); return; }
+        if (speech == null) {
+            speech = SpeechRecognizer.createSpeechRecognizer(this);
+            speech.setRecognitionListener(new RecognitionListener() {
+                private void text(Bundle b, String s) {
+                    ArrayList<String> l = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                    if (l != null && !l.isEmpty()) emit("voice", "s", s, "x", l.get(0), "all", new JSONArray(l));
+                    else if (s.equals("final")) emit("voice", "s", "error", "x", "Nothing was heard.");
+                }
+                public void onReadyForSpeech(Bundle b) { emit("voice", "s", "ready"); }
+                public void onPartialResults(Bundle b) { text(b, "partial"); }
+                public void onResults(Bundle b) { text(b, "final"); }
+                public void onError(int c) {
+                    String m = c == SpeechRecognizer.ERROR_NETWORK || c == SpeechRecognizer.ERROR_NETWORK_TIMEOUT ? "Speech recognition needs internet, or this language downloaded on the phone."
+                        : c == SpeechRecognizer.ERROR_NO_MATCH || c == SpeechRecognizer.ERROR_SPEECH_TIMEOUT ? "Nothing was heard. Tap and speak again."
+                        : c >= 12 ? "This language is not available for speech on this phone." : "Speech recognition stopped. Try again.";
+                    emit("voice", "s", "error", "x", m);
+                }
+                public void onBeginningOfSpeech() { }
+                public void onRmsChanged(float v) { }
+                public void onBufferReceived(byte[] b) { }
+                public void onEndOfSpeech() { }
+                public void onEvent(int t, Bundle b) { }
+            });
+        }
+        speech.startListening(new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang).putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true).putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5));
+    }
+
+    // ---- pairing ----
+    private void scan() {
+        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) requestPermissions(new String[]{Manifest.permission.CAMERA}, P_CAM);
+        else startActivityForResult(new Intent(this, ScanActivity.class), SCAN);
+    }
+
+    private void pair(List<String> hosts, int port, String bt, String code) {
+        // Ask first: with this permission the code works over Bluetooth, with no shared Wi-Fi.
+        if (!link.canBluetooth() && (hosts.isEmpty() || !bt.isEmpty())) { askBluetooth(() -> pairNow(hosts, port, bt, code), true); return; }
+        pairNow(hosts, port, bt, code);
+    }
+
+    private void pairNow(List<String> hosts, int port, String bt, String code) {
+        link.stop();
+        emit("pairing", "s", "busy");
+        Link l = link;
+        new Thread(() -> {
+            String r = l.pair(hosts, port, bt, code);
+            runOnUiThread(() -> {
+                if (r == null) attach(vault(null)); // the new PC
+                push();
+                emit("pairing", "s", r == null ? "ok" : r);
+                tellFiles();
+                if (visible) link.start();
+            });
+        }).start();
+    }
+
+    @Override protected void onActivityResult(int q, int r, Intent i) {
+        if (q == GUARD) { guarding = false; if (r == RESULT_OK) enter(); else finish(); return; }
+        if (q == PICK) {
+            if (r != RESULT_OK || i == null) return;
+            List<java.util.function.Consumer<PhoneFiles>> l = new ArrayList<>();
+            ClipData d = i.getClipData();
+            for (int k = 0; d != null && k < d.getItemCount(); k++) { Uri u = d.getItemAt(k).getUri(); if (u != null && usable(u)) l.add(f -> f.sendUri(u)); }
+            if (d == null && i.getData() != null && usable(i.getData())) l.add(f -> f.sendUri(i.getData()));
+            sendAll(l);
+            return;
+        }
+        if (q == BT_ON) { if (r == RESULT_OK) { link.stop(); link.mayPair = true; if (visible) link.start(); } return; }
+        if (q != SCAN || r != RESULT_OK || i == null) return;
+        try {
+            JSONObject o = new JSONObject(i.getStringExtra("code"));
+            JSONArray h = o.getJSONArray("h");
+            List<String> l = new ArrayList<>();
+            for (int k = 0; k < h.length(); k++) l.add(h.getString(k));
+            pair(l, o.getInt("p"), o.optString("b"), o.getString("c"));
+        } catch (JSONException e) { emit("pairing", "s", "notours"); }
+    }
+
+    @Override public void onRequestPermissionsResult(int q, String[] p, int[] g) {
+        boolean ok = g.length > 0 && g[0] == PackageManager.PERMISSION_GRANTED;
+        if (q == P_CAM) { if (ok) scan(); else emit("toast", "s", "Camera access is off. Type the code instead."); }
+        if (q == P_MIC) { if (ok) listen(); else emit("voice", "s", "error", "x", "Allow the microphone to use voice commands."); }
+        if (q == P_FILES) { tellFiles(); link.caps(); if (!ok) emit("toast", "s", "Access to files is off."); }
+        if (q == P_BT) {
+            Runnable r = afterBt;
+            afterBt = null;
+            if (!ok) emit("toast", "s", "Bluetooth is off for this app. Allow Nearby devices in the phone's settings to use it.");
+            if (r != null && (ok || anyway)) r.run(); // a first pairing goes on over Wi-Fi
+            else { link.stop(); if (visible) link.start(); }
+        }
+    }
+
+    /** Called from the bundled page only; no web content is ever loaded. */
+    private final class Bridge {
+        @JavascriptInterface public void ready() { runOnUiThread(() -> { ready = true; tellFiles(); push(); if (open) sendShared(); }); }
+        @JavascriptInterface public boolean send(String json) { return link.send(json); }
+        @JavascriptInterface public void move(int x, int y) { link.move(x, y); }
+        @JavascriptInterface public void unlock() { runOnUiThread(MainActivity.this::unlock); }
+        @JavascriptInterface public void gyro(boolean on) { runOnUiThread(() -> MainActivity.this.gyro(on)); }
+        @JavascriptInterface public void volumeKeys(boolean on) { runOnUiThread(() -> { volKeys = on; }); }
+        @JavascriptInterface public void buzz() { runOnUiThread(() -> web.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)); }
+        @JavascriptInterface public void listen(String l) { runOnUiThread(() -> { lang = l; MainActivity.this.listen(); }); }
+        @JavascriptInterface public void stopListening() { runOnUiThread(() -> { if (speech != null) speech.stopListening(); }); }
+        @JavascriptInterface public void scan() { runOnUiThread(MainActivity.this::scan); }
+        @JavascriptInterface public void pair(String host, String code) { runOnUiThread(() -> { boolean mac = host.contains(":"); MainActivity.this.pair(mac || host.isEmpty() ? new ArrayList<>() : Collections.singletonList(host), 47815, mac ? host : "", code); }); }
+        @JavascriptInterface public void bluetooth() { runOnUiThread(MainActivity.this::useBluetooth); }
+        @JavascriptInterface public void addWidget() {
+            runOnUiThread(() -> {
+                android.appwidget.AppWidgetManager m = getSystemService(android.appwidget.AppWidgetManager.class);
+                if (m == null || !m.isRequestPinAppWidgetSupported() || !m.requestPinAppWidget(new ComponentName(MainActivity.this, UnlockWidget.class), null,
+                    PendingIntent.getBroadcast(MainActivity.this, vault.slot.hashCode(), new Intent(MainActivity.this, UnlockWidget.class).setAction(UnlockWidget.PINNED).putExtra("pc", vault.slot), PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0)))) // Android adds the widget's number
+                    emit("toast", "s", "Hold an empty spot on the home screen, choose Widgets, then Phone Remote.");
+            });
+        }
+        @JavascriptInterface public void pickFiles() {
+            runOnUiThread(() -> {
+                try { startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true), PICK); }
+                catch (ActivityNotFoundException e) { emit("toast", "s", "This phone has no file chooser. Use Share in another app."); }
+            });
+        }
+        @JavascriptInterface public void allowFiles() { runOnUiThread(MainActivity.this::allowFiles); }
+        @JavascriptInterface public void browse(boolean on) { runOnUiThread(() -> { vault.p.edit().putBoolean("browse", on).commit(); link.caps(); tellFiles(); }); }
+        /** pc: a folder there; otherwise one on this phone. */
+        @JavascriptInterface public void folder(int n, boolean pc, String path, String name) { PhoneFiles phone = MainActivity.this.phone; answer(n, () -> pc ? phone.files.call("ls", path, name) : phone.folder(path, name)); }
+        @JavascriptInterface public void copy(String path, String names) {
+            runOnUiThread(() -> { try { JSONArray a = new JSONArray(names); List<java.util.function.Consumer<PhoneFiles>> l = new ArrayList<>(); for (int k = 0; k < a.length(); k++) { String n = a.getString(k); l.add(f -> f.files.get(path, n, false, null, false)); } sendAll(l); } catch (JSONException e) { throw new IllegalArgumentException(e); } });
+        }
+        @JavascriptInterface public void stopMove(int id) { work.execute(() -> phone.files.stop(id)); }
+        @JavascriptInterface public void retryMove(int id) { PhoneFiles phone = MainActivity.this.phone; runOnUiThread(() -> { if (link.far() && state.equals("connected")) sendAll(new ArrayList<>()); else work.execute(() -> phone.files.retry(id)); }); }
+        @JavascriptInterface public void openMove(String u) {
+            runOnUiThread(() -> {
+                Uri x = Uri.parse(u);
+                if (!"content".equals(x.getScheme())) { emit("toast", "s", "It is in Download, Phone Remote."); return; }
+                try { startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(x, getContentResolver().getType(x)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)); }
+                catch (ActivityNotFoundException | SecurityException e) { emit("toast", "s", "No app here opens this file. It is in Download, Phone Remote."); }
+            });
+        }
+        @JavascriptInterface public void addSync(int n, String local, String remote, String dir) { PhoneFiles phone = MainActivity.this.phone; answer(n, () -> { if (!Arrays.asList("both", "up", "down").contains(dir)) throw new IllegalArgumentException(dir); phone.add(local, remote, dir); MainActivity.this.sync(); return new JSONObject(); }); }
+        @JavascriptInterface public void removeSync(int n, String id) { PhoneFiles phone = MainActivity.this.phone; answer(n, () -> { phone.remove(id); return new JSONObject(); }); }
+        @JavascriptInterface public void syncNow() { MainActivity.this.sync(); }
+        @JavascriptInterface public void forget(String slot) { runOnUiThread(() -> MainActivity.this.remove(slot)); }
+        @JavascriptInterface public void show(String slot) { runOnUiThread(() -> MainActivity.this.show(slot)); }
+        @JavascriptInterface public void rename(String slot, String name) {
+            runOnUiThread(() -> { if (!vault.pcs().contains(slot)) return; String n = name.trim(); vault.at(slot).p.edit().putString("label", n.substring(0, Math.min(30, n.length()))).commit(); UnlockWidget.refresh(getApplicationContext()); push(); });
+        }
+        /** The PC for files from another app. Empty: do not send them. */
+        @JavascriptInterface public void shareTo(String slot) { runOnUiThread(() -> { if (slot.isEmpty()) { shared.clear(); return; } MainActivity.this.show(slot); if (slot.equals(vault.slot)) sendWaiting(); }); }
+        @JavascriptInterface public void set(String k, String v) {
+            runOnUiThread(() -> {
+                SharedPreferences.Editor e = (k.equals("mode") ? vault.p : vault.g).edit();
+                switch (k) {
+                    case "guard": e.putBoolean(k, v.equals("true")); break;
+                    case "speed": case "gspeed": e.putInt(k, Integer.parseInt(v)); break;
+                    case "lang": case "mode": e.putString(k, v); break;
+                    default: return;
+                }
+                e.commit();
+                if (k.equals("mode")) {
+                    if (link.wantsBluetooth() && !link.canBluetooth()) askBluetooth(null, false);
+                    else { link.stop(); link.start(); }
+                }
+                push();
+            });
+        }
+    }
+}

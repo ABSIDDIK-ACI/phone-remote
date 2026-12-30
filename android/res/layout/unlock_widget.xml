@@ -1,0 +1,4 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/root" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:gravity="center" android:background="@drawable/widget_bg" android:padding="4dp" android:contentDescription="@string/lock_unlock_long">
+  <ImageView android:layout_width="28dp" android:layout_height="28dp" android:src="@drawable/unlock" android:importantForAccessibility="no"/>
+  <TextView android:id="@+id/label" android:ellipsize="end" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="PC lock" android:textColor="#FFFFFF" android:textSize="11sp" android:maxLines="1"/>
+</LinearLayout>
