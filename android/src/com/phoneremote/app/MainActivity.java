@@ -49,7 +49,6 @@ public class MainActivity extends Activity implements SensorEventListener {
         sensors = getSystemService(SensorManager.class);
         FrameLayout root = new FrameLayout(this);
         web = new WebView(this);
-        web.setBackgroundColor(getColor(R.color.bg));
         web.setOverScrollMode(View.OVER_SCROLL_NEVER);
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
@@ -65,13 +64,38 @@ public class MainActivity extends Activity implements SensorEventListener {
             getWindow().setDecorFitsSystemWindows(false);
             root.setOnApplyWindowInsetsListener((v, i) -> {
                 Insets x = i.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
-                v.setPadding(x.left, x.top, x.right, x.bottom);
+                boolean typing = i.isVisible(WindowInsets.Type.ime());
+                float d = getResources().getDisplayMetrics().density;
+                v.setPadding(x.left, 0, x.right, typing ? x.bottom : 0); // the page draws behind the system bars
+                edgeTop = Math.round(x.top / d);
+                edgeBottom = typing ? 0 : Math.round(x.bottom / d);
+                edges();
                 return WindowInsets.CONSUMED;
             });
         }
-        getWindow().setStatusBarColor(getColor(R.color.bg));
-        getWindow().setNavigationBarColor(getColor(R.color.bg));
-        web.loadUrl("file:///android_asset/index.html");
+        boolean dark = vault.g.getBoolean("dark", true);
+        theme(dark);
+        web.loadUrl("file:///android_asset/index.html" + (dark ? "" : "#light"));
+    }
+
+    private int edgeTop, edgeBottom;
+    private void edges() { emit("edge", "t", edgeTop, "b", edgeBottom); }
+
+    /** The parts around the page: system bars and what shows before the page is drawn. */
+    @SuppressWarnings("deprecation")
+    private void theme(boolean dark) {
+        int c = getColor(dark ? R.color.bg : R.color.bg_light);
+        web.setBackgroundColor(c);
+        getWindow().getDecorView().setBackgroundColor(c);
+        boolean edge = Build.VERSION.SDK_INT >= 30;
+        getWindow().setStatusBarColor(edge ? 0 : c);
+        getWindow().setNavigationBarColor(edge ? 0 : c);
+        if (edge) {
+            getWindow().setNavigationBarContrastEnforced(false);
+            int light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            WindowInsetsController w = getWindow().getInsetsController();
+            if (w != null) w.setSystemBarsAppearance(dark ? 0 : light, light);
+        } else getWindow().getDecorView().setSystemUiVisibility(dark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
     }
 
     Vault vault(String slot) { return new Vault(this, slot); }
@@ -144,7 +168,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         super.onStop();
         visible = false;
         left = SystemClock.elapsedRealtime();
-        if (pad.on()) { game("", false); emit("back"); }
+        if (sideways) { game("", false); emit("back"); }
         gyro(false);
         if (speech != null) speech.cancel();
         if (!phone.busy()) link.stop(); // otherwise when the last file is done
@@ -308,7 +332,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         JSONArray pcs = new JSONArray();
         try { for (String s : vault.pcs()) pcs.put(new JSONObject().put("slot", s).put("name", vault.at(s).name())); } catch (JSONException e) { throw new IllegalStateException(e); }
         emit("app", "paired", vault.paired(), "pc", vault.paired() ? vault.name() : "", "slot", vault.slot, "pcs", pcs, "link", state, "via", via, "why", why, "mode", p.getString("mode", "auto"),
-            "guard", g.getBoolean("guard", true), "speed", g.getInt("speed", 5), "gspeed", g.getInt("gspeed", 5), "aspeed", g.getInt("aspeed", 5), "tiltdeg", g.getInt("tiltdeg", 35), "gmode", g.getString("gmode", "auto"), "gkeys", g.getString("gkeys", "wasd"), "lang", g.getString("lang", "en-US"),
+            "guard", g.getBoolean("guard", true), "dark", g.getBoolean("dark", true), "speed", g.getInt("speed", 5), "gspeed", g.getInt("gspeed", 5), "aspeed", g.getInt("aspeed", 5), "tiltdeg", g.getInt("tiltdeg", 35), "gmode", g.getString("gmode", "auto"), "gkeys", g.getString("gkeys", "wasd"), "layout", g.getString("layout", "{}"), "lang", g.getString("lang", "en-US"),
             "bt", !p.getString("bt", "").isEmpty(), "net", link.hasRelay(), "ver", version(), "hasUnlock", vault.hasUnlock(), "gyro", sensors.getDefaultSensor(Sensor.TYPE_GYROSCOPE) != null);
     }
 
@@ -384,6 +408,15 @@ public class MainActivity extends Activity implements SensorEventListener {
         if (kind.isEmpty()) pad.close();
         else { pad.close(); pad.open(kind, xbox, vault.g.getString("gkeys", "wasd").equals("arrows"), vault.g.getInt("tiltdeg", 35)); }
         boolean on = pad.on();
+        sideways(on);
+        if (on) web.post(beat);
+    }
+
+    private boolean sideways;
+
+    /** Held like a game pad: the whole screen, turned. Also used while the buttons are being arranged. */
+    private void sideways(boolean on) {
+        sideways = on;
         setRequestedOrientation(on ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE : ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
         if (Build.VERSION.SDK_INT >= 30) {
             WindowInsetsController c = getWindow().getInsetsController();
@@ -392,7 +425,7 @@ public class MainActivity extends Activity implements SensorEventListener {
                 if (on) c.hide(WindowInsets.Type.systemBars()); else c.show(WindowInsets.Type.systemBars());
             }
         } else getWindow().getDecorView().setSystemUiVisibility(on ? View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY : 0);
-        if (on) web.post(beat);
+        if (!on) theme(vault.g.getBoolean("dark", true));
     }
 
     @SuppressWarnings("deprecation")
@@ -411,7 +444,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     }
 
     @SuppressWarnings("deprecation") // the app only comes with Android 9 and later, where this still works
-    @Override public void onBackPressed() { if (pad.on()) emit("back"); else super.onBackPressed(); }
+    @Override public void onBackPressed() { if (sideways) emit("back"); else super.onBackPressed(); }
 
     // ---- gyro pointer ----
     private void gyro(boolean on) {
@@ -546,12 +579,13 @@ public class MainActivity extends Activity implements SensorEventListener {
 
     /** Called from the bundled page only; no web content is ever loaded. */
     private final class Bridge {
-        @JavascriptInterface public void ready() { runOnUiThread(() -> { ready = true; tellFiles(); push(); if (open) sendShared(); }); }
+        @JavascriptInterface public void ready() { runOnUiThread(() -> { ready = true; tellFiles(); edges(); push(); if (open) sendShared(); }); }
         @JavascriptInterface public boolean send(String json) { return link.send(json); }
         @JavascriptInterface public void move(int x, int y) { link.move(x, y); }
         @JavascriptInterface public void unlock() { runOnUiThread(MainActivity.this::unlock); }
         @JavascriptInterface public void gyro(boolean on) { runOnUiThread(() -> MainActivity.this.gyro(on)); }
         @JavascriptInterface public void game(String kind, boolean xbox) { runOnUiThread(() -> MainActivity.this.game(kind, xbox)); }
+        @JavascriptInterface public void sideways(boolean on) { runOnUiThread(() -> { if (!pad.on()) MainActivity.this.sideways(on); }); }
         @JavascriptInterface public void pad(String v) { pad.fingers(v); }
         @JavascriptInterface public void gyroAim(boolean on) { runOnUiThread(() -> sense(on, false)); }
         @JavascriptInterface public void tilt(boolean on) { runOnUiThread(() -> sense(false, on)); }
@@ -609,8 +643,9 @@ public class MainActivity extends Activity implements SensorEventListener {
                 SharedPreferences.Editor e = (k.equals("mode") ? vault.p : vault.g).edit();
                 switch (k) {
                     case "guard": e.putBoolean(k, v.equals("true")); break;
+                    case "dark": e.putBoolean(k, v.equals("true")); theme(v.equals("true")); break;
                     case "speed": case "gspeed": case "aspeed": case "tiltdeg": e.putInt(k, Integer.parseInt(v)); break;
-                    case "lang": case "mode": case "gmode": case "gkeys": e.putString(k, v); break;
+                    case "lang": case "mode": case "gmode": case "gkeys": case "layout": e.putString(k, v); break;
                     default: return;
                 }
                 e.commit();

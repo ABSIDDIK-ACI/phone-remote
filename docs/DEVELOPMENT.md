@@ -52,3 +52,8 @@ Off by default; both on and off need an administrator's approval. The setting is
 
 ## Games (1.9, PC and phone)
 Phone: `assets/game.js` (screens), `Pad.java` (joins fingers, tilt and gyro, sends the whole state up to 60 times a second and at least every 500 ms), `Pointer.java` (gyro aim, also sideways). PC: `pad.go` (keys, tapped steering keys, lets go of everything after 1.5 s of silence), `pad_windows.go` (Xbox 360 controller through the ViGEmBus driver, if the user installed it; it is not included). The message is described at the top of `pad.go`. Tests: `go test ./pc`, `tests/e2e.sh`, `ONLY=games tests/ui.py`.
+
+## Look and themes (1.10, PC and phone)
+Colours are variables at the top of `android/assets/index.html` and `pc/ui.html`; `data-theme` on the page picks dark or light. Blur is used only where something passes behind (bottom bar, sheets, questions), and nothing moves while the screen rests, so touches stay quick and the battery is spared. The phone keeps the choice as `dark` in its settings and also colours the system bars; the PC program keeps `theme` in its config, and follows Windows until the switch is used. The page draws behind the system bars; `edge` tells it how much room they take.
+`Link.close` never closes on the main thread: the internet connection sends a goodbye, and Android ends an app that does so there.
+Button layout (1.10): the end of `android/assets/game.js`. Only changes are stored, per arrangement (`shoot`, `drive`, `hand`), as parts of the screen, in the phone's `layout` setting.

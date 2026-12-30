@@ -75,6 +75,7 @@ type config struct {
 	PCID    string       `json:"pcId"`
 	Devices []*device    `json:"devices"`
 	Relay   *relayConfig `json:"relay,omitempty"`
+	Theme   string       `json:"theme,omitempty"` // of the settings page: dark, light, or as Windows
 }
 
 type session struct {

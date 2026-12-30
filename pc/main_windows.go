@@ -14,7 +14,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-const version = "1.9.0"
+const version = "1.10.0"
 
 var (
 	shell32           = windows.NewLazySystemDLL("shell32.dll")

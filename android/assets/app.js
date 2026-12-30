@@ -1,5 +1,6 @@
 const $ = i => document.getElementById(i), Q = s => [...document.querySelectorAll(s)];
 let A = {}, S = {}, page = 'pad', toastT, unlocking = false;
+const theme = dark => { document.documentElement.dataset.theme = dark ? 'dark' : 'light'; };
 const toast = s => { $('toast').textContent = s; $('toast').hidden = false; clearTimeout(toastT); toastT = setTimeout(() => $('toast').hidden = true, 4500); };
 const send = o => { const ok = Phone.send(JSON.stringify(o)); if (!ok && o.t !== 'sc') toast('Not connected to the PC.'); return ok; };
 const keyOf = k => { const p = k.split('+'); return { t: 'ky', k: p.pop(), m: p }; };
@@ -21,7 +22,8 @@ function on(type, o) {
   else if (type === 'files') { $('prefs').hidden = true; go('files'); seg('share'); }
   else if (type === 'choose') choose4(o.n);
   else if (type === 'steer') steered(o);
-  else if (type === 'back') closeGame();
+  else if (type === 'edge') { document.documentElement.style.setProperty('--st', o.t + 'px'); document.documentElement.style.setProperty('--sb', o.b + 'px'); }
+  else if (type === 'back') { closeGame(); closeEdit(); }
   else if (type === 'vol') slide(o.next);
   else if (type === 'voice') voice(o);
   else if (type === 'pairing') { $('pmsg').textContent = o.s === 'busy' ? 'Connecting' : o.s === 'ok' ? '' : PAIR[o.s]; $('scan').disabled = $('manual').disabled = o.s === 'busy'; if (o.s === 'ok') { adding = false; $('setup').hidden = true; go('pad'); toast('Connected to ' + (A.pc || 'your PC') + '.'); $('code').value = ''; } }
@@ -37,7 +39,7 @@ function app() {
   const up = A.link === 'connected'; gamePage(); if (!up) { closeGame(); S = {}; unlocking = false; setAir(false); }
   $('stat').className = up ? 'on' : ''; $('stat').textContent = up ? 'Connected over ' + A.via : A.why ? WHY[A.why] : A.paired ? 'Connecting' : 'Not connected';
   $('btbar').hidden = up || !BT[A.why]; $('bttext').textContent = BT[A.why] || ''; $('btgo').textContent = A.why === 'btoff' ? 'Turn on' : A.why === 'btperm' ? 'Allow' : 'Use Bluetooth';
-  $('mode').value = A.mode; $('guard').checked = A.guard; $('speed').value = A.speed; $('gspeed').value = A.gspeed;
+  $('mode').value = A.mode; $('guard').checked = A.guard; $('dark').checked = A.dark !== false; theme(A.dark !== false); $('speed').value = A.speed; $('gspeed').value = A.gspeed;
   $('bthelp').textContent = A.bt ? 'Automatic uses whichever of Wi-Fi and Bluetooth can reach the PC first.' : 'The PC has not reported Bluetooth yet. Turn it on there, then scan a new code or connect once.';
   $('ver').textContent = A.ver ? 'Phone Remote ' + A.ver : '';
   $('nethelp').textContent = A.net ? 'Internet is ready. Automatic uses it when the PC is not nearby. Unlocking from far away always asks for your fingerprint.' : 'To reach the PC from anywhere, turn on Internet in Phone Remote on the PC, then connect once nearby.';
@@ -58,7 +60,8 @@ function lock() {
 function unlock() { if (S.locked === 0) return toast('The PC is already unlocked.'); Phone.unlock(); }
 
 // ---- navigation ----
-function go(p) { page = p; closeGame(); aim(false); if (p !== 'pad') setAir(false); Q('.pg').forEach(e => e.classList.toggle('on', e.id === 'p-' + p)); Q('nav button').forEach(b => b.classList.toggle('on', b.dataset.p === p)); Phone.volumeKeys(p === 'show'); document.activeElement.blur(); }
+const TABS = Q('nav button').map(b => b.dataset.p);
+function go(p) { const was = TABS.indexOf(page), now = TABS.indexOf(p); document.body.style.setProperty('--i', now); $('p-' + p).classList.toggle('back', now < was); page = p; closeGame(); aim(false); if (p !== 'pad') setAir(false); Q('.pg').forEach(e => e.classList.toggle('on', e.id === 'p-' + p)); Q('nav button').forEach(b => b.classList.toggle('on', b.dataset.p === p)); Phone.volumeKeys(p === 'show'); document.activeElement.blur(); }
 Q('nav button').forEach(b => b.onclick = () => { if (adding || !A.paired) return; shutPCs(); $('prefs').hidden = true; go(b.dataset.p); });
 // ---- several PCs ----
 const shutPCs = () => { $('pcs').hidden = true; if (picking) { picking = null; Phone.shareTo(''); } };
@@ -167,6 +170,7 @@ function voice(o) {
 $('scan').onclick = () => Phone.scan();
 $('manual').onclick = () => { const h = $('host').value.trim().toUpperCase(), c = $('code').value.toUpperCase().replace(/[^A-Z2-9]/g, ''); if (h && !/^\d{1,3}(\.\d{1,3}){3}$|^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(h)) return $('pmsg').textContent = 'Type the address shown on the PC, like 192.168.0.12, or leave it empty for Bluetooth.'; if (c.length !== 20) return $('pmsg').textContent = 'The code has 20 letters and numbers.'; document.activeElement.blur(); Phone.pair(h, c); };
 $('btgo').onclick = () => Phone.bluetooth();
+$('dark').onchange = e => { theme(e.target.checked); Phone.set('dark', String(e.target.checked)); };
 $('mode').onchange = e => Phone.set('mode', e.target.value); $('guard').onchange = e => Phone.set('guard', String(e.target.checked));
 for (const k of ['speed', 'gspeed']) $(k).onchange = e => Phone.set(k, e.target.value);
 $('widget').onclick = () => { $('widhelp').hidden = false; Phone.addWidget(); };

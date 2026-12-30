@@ -16,7 +16,8 @@ It works over the same Wi-Fi or hotspot, over Bluetooth alone, and, if you set i
 
 - **Touchpad, keyboard and media keys.** The phone's motion sensor can also move the pointer.
 - **Presentation remote** with a red dot on the screen.
-- **Game pad and steering wheel.** Aim by turning the phone, or tilt it to steer. Games see a keyboard and mouse. If you install the free [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases) driver, they see an Xbox 360 controller. The driver is a separate project that is no longer developed. Some online games do not allow this kind of input.
+- **Game pad and steering wheel.** Aim by turning the phone, or tilt it to steer. Games see a keyboard and mouse. If you install the free [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases) driver, they see an Xbox 360 controller. The driver is a separate project that is no longer developed. Some online games do not allow this kind of input. Buttons can be moved, resized and hidden.
+- **Dark and light themes** on the phone and the PC.
 - **Fingerprint unlock.** The first unlock needs a finger. After that a tap is enough until the PC has been locked for an hour. The app asks for the finger again when the unlock goes over the internet or follows a restart.
 - **Home-screen widget** that locks and unlocks the PC.
 - **Voice commands and dictation** in English and Bangla.

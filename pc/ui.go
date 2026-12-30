@@ -1,11 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"crypto/subtle"
 	_ "embed"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -34,7 +36,10 @@ func (s *server) startUI() (string, error) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src 'self'; frame-ancestors 'none'")
 		w.Header().Set("Referrer-Policy", "no-referrer")
-		w.Write(uiHTML)
+		s.mu.Lock()
+		theme := s.cfg.Theme
+		s.mu.Unlock()
+		w.Write(bytes.Replace(uiHTML, []byte(`data-theme=""`), []byte(`data-theme="`+theme+`"`), 1))
 	})
 	api := func(path string, f func(id, body string) (any, error)) {
 		mux.HandleFunc("POST /api/"+path, func(w http.ResponseWriter, r *http.Request) {
@@ -62,6 +67,15 @@ func (s *server) startUI() (string, error) {
 	api("unlock-off", func(id, _ string) (any, error) { return map[string]any{}, s.clearUnlock(id) })
 	api("remove", func(id, _ string) (any, error) { return map[string]any{}, s.remove(id) })
 	api("admin-windows", func(_, on string) (any, error) { return map[string]any{}, s.p.SetAdminWindows(on == "on") })
+	api("theme", func(_, t string) (any, error) {
+		if t != "dark" && t != "light" {
+			return nil, errors.New("Unknown theme.")
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.cfg.Theme = t
+		return map[string]any{}, s.save()
+	})
 	api("relay", func(_, token string) (any, error) { return map[string]any{}, s.setupRelay(token) })
 	api("relay-off", func(_, _ string) (any, error) { return map[string]any{}, s.saveRelay(nil) })
 	api("phone-folder", func(id, body string) (any, error) {

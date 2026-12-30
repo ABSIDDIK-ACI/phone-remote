@@ -40,7 +40,19 @@ public class LaunchTest {
     hit(b, "pad", "0,0,255,0,0,0,0"); hit(b, "tilt", true); hit(b, "center"); hit(b, "gyroAim", false);
     a.onBackPressed(); assertFalse(a.isFinishing()); assertTrue(shadowOf(w).getLastEvaluatedJavascript(), shadowOf(w).getLastEvaluatedJavascript().startsWith("on(\"back\""));
     hit(b, "game", "", false); assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, a.getRequestedOrientation());
+    hit(b, "sideways", true); assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE, a.getRequestedOrientation()); a.onBackPressed(); assertFalse(a.isFinishing()); hit(b, "sideways", false); assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, a.getRequestedOrientation());
+    call(b, "set", "layout", "{\"shoot\":{}}"); assertTrue(shadowOf(w).getLastEvaluatedJavascript().contains("shoot"));
     hit(b, "game", "shoot", true); c.pause().stop(); assertEquals(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, a.getRequestedOrientation()); c.destroy();
+  }
+  @Test public void closingStaysOffTheMainThread() throws Exception {
+    java.util.concurrent.SynchronousQueue<Thread> q = new java.util.concurrent.SynchronousQueue<>();
+    Link.close(() -> { try { q.put(Thread.currentThread()); } catch (InterruptedException e) { } });
+    Thread t = q.poll(5, java.util.concurrent.TimeUnit.SECONDS); assertNotNull(t); assertNotSame(Thread.currentThread(), t);
+  }
+  @Test public void lightThemeIsKept() throws Exception {
+    MainActivity a = Robolectric.buildActivity(MainActivity.class).setup().get(); WebView w = (WebView) ((FrameLayout) ((FrameLayout) a.findViewById(android.R.id.content)).getChildAt(0)).getChildAt(0);
+    Object b = shadowOf(w).getJavascriptInterface("Phone"); call(b, "ready"); assertTrue(shadowOf(w).getLastEvaluatedJavascript().contains("\"dark\":true")); call(b, "set", "dark", "false"); assertTrue(shadowOf(w).getLastEvaluatedJavascript().contains("\"dark\":false"));
+    MainActivity n = Robolectric.buildActivity(MainActivity.class).setup().get(); w = (WebView) ((FrameLayout) ((FrameLayout) n.findViewById(android.R.id.content)).getChildAt(0)).getChildAt(0); assertEquals("file:///android_asset/index.html#light", shadowOf(w).getLastLoadedUrl());
   }
   /** Like call, but time stands still: the pad repeats itself for as long as it is open. */
   static void hit(Object o, String n, Object... v) throws Exception {

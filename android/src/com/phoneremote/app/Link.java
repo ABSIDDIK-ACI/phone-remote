@@ -79,7 +79,14 @@ final class Link {
         if (t != null) t.interrupt();
     }
 
-    static void close(Closeable c) { if (c != null) try { c.close(); } catch (IOException ignored) { } }
+    /** The internet connection says goodbye when it closes, and Android ends an app that does that on its main thread. */
+    static void close(Closeable c) {
+        if (c == null) return;
+        if (Looper.myLooper() == Looper.getMainLooper()) { new Thread(() -> shut(c), "close").start(); return; }
+        shut(c);
+    }
+
+    private static void shut(Closeable c) { try { c.close(); } catch (IOException ignored) { } }
 
     private void run() {
         Thread me = Thread.currentThread();
