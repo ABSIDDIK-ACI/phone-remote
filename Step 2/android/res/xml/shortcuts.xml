@@ -1,0 +1,5 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+  <shortcut android:shortcutId="lock" android:icon="@drawable/shortcut" android:shortcutShortLabel="@string/lock_unlock" android:shortcutLongLabel="@string/lock_unlock_long">
+    <intent android:action="android.intent.action.VIEW" android:targetPackage="com.phoneremote.app" android:targetClass="com.phoneremote.app.UnlockActivity"/>
+  </shortcut>
+</shortcuts>

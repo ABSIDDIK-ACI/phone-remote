@@ -1,0 +1,4 @@
+LIBRARY PhoneRemoteUnlock
+EXPORTS
+ DllGetClassObject PRIVATE
+ DllCanUnloadNow PRIVATE
