@@ -8,10 +8,15 @@ It works over the same Wi-Fi or hotspot, over Bluetooth alone, and, if you set i
 |---|---|---|
 | ![Touchpad](docs/images/pad.png) | ![Presentation remote](docs/images/present.png) | ![Files](docs/images/files.png) |
 
+| Game pad | Steering wheel |
+|---|---|
+| ![Game pad](docs/images/gamepad.png) | ![Steering wheel](docs/images/steering.png) |
+
 ## What it does
 
 - **Touchpad, keyboard and media keys.** The phone's motion sensor can also move the pointer.
 - **Presentation remote** with a red dot on the screen.
+- **Game pad and steering wheel.** Aim by turning the phone, or tilt it to steer. Games see a keyboard and mouse. If you install the free [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases) driver, they see an Xbox 360 controller. The driver is a separate project that is no longer developed. Some online games do not allow this kind of input.
 - **Fingerprint unlock.** The first unlock needs a finger. After that a tap is enough until the PC has been locked for an hour. The app asks for the finger again when the unlock goes over the internet or follows a restart.
 - **Home-screen widget** that locks and unlocks the PC.
 - **Voice commands and dictation** in English and Bangla.
@@ -33,6 +38,7 @@ The files are not signed by a known publisher, so Windows and Android show a war
 - Every connection is encrypted (P-256 key exchange with a pre-shared key, AES-256-GCM). A phone has to be paired with a one-time code first.
 - For fingerprint unlock, the Windows password is kept on the PC, sealed with a key that only the phone holds, behind its fingerprint reader.
 - The internet relay passes on encrypted messages and cannot read them. Pairing, files and tap-only unlock are refused over the internet.
+- With control of administrator windows turned on, a harmful program already running in the same Windows account could try to use it. Leave it off unless you need it.
 - Anyone holding a paired phone that is unlocked may be able to control the PC. Pair only devices you trust, and remove lost ones from the **Phones** list.
 
 This is a personal project. It has not had an independent security review. On a work PC, ask your IT department before you install it, because it adds a sign-in option to Windows.
@@ -40,7 +46,8 @@ This is a personal project. It has not had an independent security review. On a 
 ## Known limits
 
 - It has been tested mostly with automated tests and simulated devices.
-- It cannot control windows that run as administrator.
+- Windows that run as administrator can be controlled only after an administrator turns this on in the PC program. It is off by default. The dimmed Windows permission screen always needs the PC's own mouse and keyboard.
+- Administrator windows and the Xbox controller have not been tested on a real PC yet.
 - It does not show the PC's screen on the phone.
 - A retried file starts again from the beginning.
 - On Windows 11, **Send to phone** is under **Show more options** in the right-click menu.
