@@ -1,0 +1,10 @@
+out/
+android/build/
+*.syso
+# The signing key and its password must never be published.
+*.keystore
+*.jks
+keystore.pass
+tests/robo/main/
+tests/robo/target/
+__pycache__/
