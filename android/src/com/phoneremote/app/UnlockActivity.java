@@ -59,7 +59,7 @@ public class UnlockActivity extends Activity implements Link.Listener {
     @Override protected void onStop() { super.onStop(); if (!isChangingConfigurations()) finish(); }
     @Override protected void onDestroy() { super.onDestroy(); ui.removeCallbacksAndMessages(null); if (link != null) link.stop(); }
 
-    private void say(String s) { text.setText(s); }
+    private void say(String s) { text.setText(Say.t(this, s)); }
 
     private void end(String s, boolean ok) {
         if (over) return;

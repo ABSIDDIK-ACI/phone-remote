@@ -15,11 +15,17 @@ It works over the same Wi-Fi or hotspot, over Bluetooth alone, and, if you set i
 ## What it does
 
 - **Touchpad, keyboard and media keys.** The phone's motion sensor can also move the pointer.
+- **The PC's screen on the phone.** Tap, drag, scroll and zoom on it. Only near the PC, over Wi-Fi, a hotspot or Bluetooth.
+- **Shared clipboard.** Send copied text to the PC, or copy text from it.
+- **Volume, battery, what is playing and open windows** of the PC, on the Media page.
 - **Presentation remote** with a red dot on the screen.
 - **Game pad and steering wheel.** Aim by turning the phone, or tilt it to steer. Games see a keyboard and mouse. If you install the free [ViGEmBus](https://github.com/nefarius/ViGEmBus/releases) driver, they see an Xbox 360 controller. The driver is a separate project that is no longer developed. Some online games do not allow this kind of input. Buttons can be moved, resized and hidden.
 - **Dark and light themes** on the phone and the PC.
 - **Fingerprint unlock.** The first unlock needs a finger. After that a tap is enough until the PC has been locked for an hour. The app asks for the finger again when the unlock goes over the internet or follows a restart.
 - **Home-screen widget** that locks and unlocks the PC.
+- **Wake the PC, and lock it when you walk away.** Waking depends on the PC's network adapter. Walk-away lock uses Bluetooth and is off by default.
+- **PC notifications on the phone**, also with the app closed, near the PC only. Off by default.
+- **English and Bangla** app menus.
 - **Voice commands and dictation** in English and Bangla.
 - **My commands**: your own voice phrases and one-tap buttons that open apps, websites and files, press shortcuts and type text, several steps in a row.
 - **Updates**: both programs tell you about a new version and install it when you choose Update. They look at this project's releases on GitHub, and only accept files signed for it.
@@ -51,7 +57,9 @@ This is a personal project. It has not had an independent security review. On a 
 - It has been tested mostly with automated tests and simulated devices.
 - Windows that run as administrator can be controlled only after an administrator turns this on in the PC program. It is off by default. The dimmed Windows permission screen always needs the PC's own mouse and keyboard.
 - Administrator windows and the Xbox controller have not been tested on a real PC yet.
-- It does not show the PC's screen on the phone.
+- The screen view, wake, walk-away lock and notifications have not been tested on real devices yet.
+- The menus of the PC program are in English only.
+- Windows does not document where it keeps notifications, so a Windows update may stop them from arriving.
 - A retried file starts again from the beginning.
 - On Windows 11, **Send to phone** is under **Show more options** in the right-click menu.
 

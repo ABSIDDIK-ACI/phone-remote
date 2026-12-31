@@ -50,8 +50,11 @@ func (w *win) BluetoothAddr() string {
 
 type btConn struct {
 	s    uintptr
+	peer string
 	once sync.Once
 }
+
+func (c *btConn) Peer() string { return c.peer }
 
 func (c *btConn) Read(b []byte) (int, error) {
 	if len(b) == 0 {
@@ -150,6 +153,10 @@ func (w *win) listenBluetooth(serve func(io.ReadWriteCloser, string)) {
 	}
 }
 
+func btText(b []byte) string {
+	return fmt.Sprintf("%02X:%02X:%02X:%02X:%02X:%02X", b[5], b[4], b[3], b[2], b[1], b[0])
+}
+
 func (w *win) btOnce(serve func(io.ReadWriteCloser, string)) error {
 	s, _, e := pSocket.Call(32, 1, 3)
 	if s == ^uintptr(0) {
@@ -182,8 +189,7 @@ func (w *win) btOnce(serve func(io.ReadWriteCloser, string)) error {
 		return e
 	}
 	defer pSetService.Call(uintptr(unsafe.Pointer(q)), 2, 0)
-	b := a[2:8]
-	w.setBT(fmt.Sprintf("%02X:%02X:%02X:%02X:%02X:%02X", b[5], b[4], b[3], b[2], b[1], b[0]))
+	w.setBT(btText(a[2:8]))
 	log.Println("Bluetooth ready")
 	if pIncoming.Find() == nil {
 		pIncoming.Call(0, 1)
@@ -201,10 +207,12 @@ func (w *win) btOnce(serve func(io.ReadWriteCloser, string)) error {
 		closeIt()
 	}()
 	for {
-		c, _, e := pAccept.Call(s, 0, 0)
+		var from [btAddrLen]byte
+		n := int32(btAddrLen)
+		c, _, e := pAccept.Call(s, uintptr(unsafe.Pointer(&from[0])), uintptr(unsafe.Pointer(&n)))
 		if c == ^uintptr(0) {
 			return e
 		}
-		go serve(&btConn{s: c}, "Bluetooth")
+		go serve(&btConn{s: c, peer: btText(from[2:8])}, "Bluetooth")
 	}
 }

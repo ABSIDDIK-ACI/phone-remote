@@ -5,7 +5,11 @@ public class E2E {
   static int port; static int bad = 0;
   static void ck(boolean b, String s) { System.out.println((b ? "ok   " : "FAIL ") + s); if (!b) bad++; }
   static Proto open(int mode, byte[] id, byte[] k) throws Exception { Socket s = new Socket("127.0.0.1", port); s.setSoTimeout(15000); return new Proto(s.getInputStream(), s.getOutputStream(), mode, id, k); }
-  static JSONObject until(Proto p, String t) throws Exception { while (true) { JSONObject o = new JSONObject(p.recv()); if (o.getString("t").equals(t)) return o; } }
+  static boolean near(int c, int r, int g, int b) { return Math.abs((c >> 16 & 255) - r) < 12 && Math.abs((c >> 8 & 255) - g) < 12 && Math.abs((c & 255) - b) < 12; }
+  /** Puts one picture together, and says how many tiles it had. */
+  static int[] frame(Proto p, java.awt.image.BufferedImage[] im) throws Exception { int n = 0; while (true) { byte[] b = p.next(); if (b[0] != 2) continue; java.util.function.IntUnaryOperator u = i -> (b[i] & 255) << 8 | b[i + 1] & 255;
+    if (im[0] == null) im[0] = new java.awt.image.BufferedImage(u.applyAsInt(4), u.applyAsInt(6), 1); im[0].createGraphics().drawImage(javax.imageio.ImageIO.read(new ByteArrayInputStream(b, 14, b.length - 14)), u.applyAsInt(8), u.applyAsInt(10), null); n++; if ((b[1] & 1) == 1) return new int[]{n}; } }
+  static JSONObject until(Proto p, String t) throws Exception { while (true) { byte[] raw = p.next(); if (raw[0] == 2) continue; JSONObject o = new JSONObject(new String(raw, "UTF-8")); if (o.getString("t").equals(t)) return o; } }
   static void locked(Proto p) throws Exception { do p.send("{\"t\":\"st\"}"); while (until(p, "st").getInt("locked") != 1); }
   static boolean refused(int m, byte[] id, byte[] k) { try { open(m, id, k); return false; } catch (Proto.Refused e) { return true; } catch (Exception e) { return false; } }
   public static void main(String[] a) throws Exception {
@@ -55,10 +59,30 @@ public class E2E {
     c.send("{\"t\":\"gp\",\"s\":\"shoot\",\"k\":\"k\",\"b\":\"wasd\",\"v\":[4096,0,255,0,32767,0,0]}"); c.send("{\"t\":\"gp\",\"s\":\"\"}");
     c.send("{\"t\":\"ky\",\"k\":\"bogus\"}"); ck(until(c, "err").getString("s").contains("bogus"), "unknown key reported");
     if (a.length == 2) { c.send("{\"t\":\"go\",\"s\":\"C:/none here.txt\"}"); ck(until(c, "err").getString("s").startsWith("Not found on the PC"), "a missing file is explained"); c.send("{\"t\":\"go\",\"s\":\"C:/windows/win.ini\"}"); c.send("{\"t\":\"ping\"}"); JSONObject back = new JSONObject(c.recv()); while (back.getString("t").equals("st")) back = new JSONObject(c.recv()); ck(back.getString("t").equals("pong"), "a file opens without an error"); c.send("{\"t\":\"laser\",\"ok\":true}"); Thread.sleep(3000); c.send("{\"t\":\"laser\",\"ok\":false}"); }
+    // the desktop
+    ck(s.getBoolean("desk") && s.getJSONArray("macs").toString().matches("\\[(\"[0-9a-f:]{17}\",?)*\\]"), "PC tells how to wake it " + s.getJSONArray("macs"));
+    c.send("{\"t\":\"clip\",\"s\":\"one\\nদুই 😀\"}"); ck(until(c, "note").getString("s").contains("Copied"), "text goes to the PC's clipboard");
+    c.send("{\"t\":\"clipget\"}"); ck(until(c, "clip").getString("s").equals("one\nদুই 😀"), "and comes back the same");
+    String big = "ব\u0001<".repeat(7000); c.send(new JSONObject().put("t", "clip").put("s", big.substring(0, 12000)).toString()); until(c, "note"); c.send("{\"t\":\"clipget\"}"); ck(until(c, "clip").getString("s").length() == 12000, "long text");
+    c.send("{\"t\":\"clip\",\"s\":\"" + "\u2028".repeat(15000) + "\"}"); until(c, "note"); c.send("{\"t\":\"clipget\"}"); ck(until(c, "err").getString("s").contains("too long"), "text that does not fit is refused, and the link stays");
+    c.send("{\"t\":\"info\"}"); JSONObject in = until(c, "info"); System.out.println("info " + in); JSONArray wl = in.getJSONArray("wins"); int note = 0; for (int i = 0; i < wl.length(); i++) if (wl.getJSONObject(i).getString("a").equalsIgnoreCase("notepad")) note = wl.getJSONObject(i).getInt("id"); ck(note != 0, "open windows are listed");
+    c.send("{\"t\":\"win\",\"x\":" + note + ",\"k\":\"show\"}"); c.send("{\"t\":\"win\",\"x\":3,\"k\":\"show\"}"); ck(until(c, "err").getString("s").contains("already closed"), "a window that is gone is explained");
+    if (a.length > 2) {
+      ck(in.getInt("bat") == 64 && in.getJSONObject("play").getString("a").equals("Artist"), "battery and music"); c.send("{\"t\":\"vol\",\"x\":900}"); c.send("{\"t\":\"mute\",\"ok\":true}"); c.send("{\"t\":\"win\",\"x\":9,\"k\":\"close\"}"); Thread.sleep(300);
+      c.send("{\"t\":\"info\"}"); in = until(c, "info"); ck(in.getInt("vol") == 100 && in.getBoolean("mute") && in.getJSONArray("wins").length() == 1, "volume, mute and closing a window");
+    }
+    if (a.length == 2) { c.send("{\"t\":\"view\",\"ok\":true}"); java.awt.image.BufferedImage[] im = {null}; frame(c, im); c.send("{\"t\":\"viewed\"}"); c.send("{\"t\":\"at\",\"k\":\"move\",\"x\":" + (65535 * 900 / 1200) + ",\"y\":" + (65535 * 100 / 800) + "}"); for (int i = 0; i < 6; i++) { frame(c, im); c.send("{\"t\":\"viewed\"}"); } javax.imageio.ImageIO.write(im[0], "png", new File("/tmp/shots/view.png")); ck(im[0].getWidth() == 1200, "the real screen arrives"); Process x = new ProcessBuilder("xdotool", "getmouselocation").start(); String at = new String(x.getInputStream().readAllBytes()); ck(at.matches("(?s)x:(899|900) y:(99|100) .*"), "the pointer goes where the finger is " + at); c.send("{\"t\":\"view\",\"ok\":false}"); }
+    if (a.length > 2) { ck(s.getBoolean("notes"), "PC says it can send notifications"); c.send("{\"t\":\"notes\",\"ok\":true}"); ck(until(c, "notes").getString("s").contains("does not let"), "no list of notifications is explained"); }
     if (a.length > 2) { // stand-in PC: full unlock round trip
       c.send("{\"t\":\"unlock\",\"s\":\"\"}"); ck(until(c, "unlock").getBoolean("ok"), "unlock when already open is harmless");
       ck(s.getBoolean("go"), "PC says it opens websites and files"); c.send("{\"t\":\"go\",\"s\":\"//server/share/x.exe\"}"); ck(until(c, "err").getString("s").contains("full path"), "a network path is refused"); c.send("{\"t\":\"go\",\"s\":\"https://example.com/a\"}"); c.send("{\"t\":\"ping\"}"); until(c, "pong");
-      c.send("{\"t\":\"lock\"}"); locked(c); ck(true, "lock is reported to the phone");
+      // the PC's screen
+      ck(s.getBoolean("screen"), "PC says it can show its screen"); c.send("{\"t\":\"at\",\"k\":\"tap\",\"x\":1,\"y\":1}"); c.send("{\"t\":\"view\",\"ok\":true,\"x\":0}"); java.awt.image.BufferedImage[] im = {null}; int[] n = frame(c, im); ck(n[0] > 40 && im[0].getWidth() == 1600 && near(im[0].getRGB(803, 402), 100, 100, 0), "the whole screen arrives, tiles " + n[0]);
+      Thread.sleep(300); c.send("{\"t\":\"viewed\"}"); c.send("{\"t\":\"at\",\"k\":\"tap\",\"x\":32768,\"y\":32768}"); int tiles = 0, most = 0; for (int i = 0; i < 8 && !near(im[0].getRGB(800, 450), 255, 255, 255); i++) { n = frame(c, im); c.send("{\"t\":\"viewed\"}"); most = Math.max(most, n[0]); } ck(near(im[0].getRGB(800, 450), 255, 255, 255) && most <= 12, "after a tap only the changed part arrives, " + most);
+      c.send("{\"t\":\"view\",\"ok\":true,\"x\":1}"); im[0] = null; for (int i = 0; i < 5; i++) { n = frame(c, im); c.send("{\"t\":\"viewed\"}"); if (n[0] > 40) break; } ck(near(im[0].getRGB(803, 202), 100, 50, 90), "the second screen"); c.send("{\"t\":\"view\",\"ok\":false}"); c.send("{\"t\":\"ping\"}"); until(c, "pong");
+      c.send("{\"t\":\"view\",\"ok\":true,\"x\":0}"); frame(c, im); c.send("{\"t\":\"viewed\"}"); c.send("{\"t\":\"lock\"}"); JSONObject vw; do vw = until(c, "view"); while (!vw.has("s")); ck(vw.getString("s").equals("The PC is locked."), "locking ends the picture"); locked(c); ck(true, "lock is reported to the phone");
+      c.send("{\"t\":\"view\",\"ok\":true}"); ck(until(c, "view").getString("s").equals("Unlock the PC first."), "a locked PC shows nothing");
+      c.send("{\"t\":\"info\"}"); in = until(c, "info"); ck(in.getBoolean("locked") && !in.has("wins") && !in.has("play"), "a locked PC tells nothing"); c.send("{\"t\":\"clipget\"}"); ck(until(c, "err").getString("s").equals("Unlock the PC first."), "nor its clipboard");
       c.send("{\"t\":\"unlock\",\"s\":\"\"}"); ck(!until(c, "unlock").getBoolean("ok"), "unlock before setup refused");
       HttpURLConnection h = (HttpURLConnection) new URL(a[2].replace("/#", "/api/unlock?id=" + j.getString("id") + "#")).openConnection(); h.setRequestMethod("POST"); h.setRequestProperty("X-Token", a[2].substring(a[2].indexOf('#') + 1));
       Thread th = new Thread(() -> { try { h.getInputStream().readAllBytes(); } catch (IOException e) { } }); th.start();

@@ -36,7 +36,7 @@ public class ScanActivity extends Activity implements TextureView.SurfaceTexture
         box.setBackground(g);
         f.addView(box, new FrameLayout.LayoutParams((int) (250 * d), (int) (250 * d), Gravity.CENTER));
         TextView t = new TextView(this);
-        t.setText("Point the camera at the square code on the PC");
+        t.setText(Say.t(this, "Point the camera at the square code on the PC"));
         t.setTextColor(Color.WHITE);
         t.setTextSize(17);
         t.setGravity(Gravity.CENTER);
@@ -72,7 +72,7 @@ public class ScanActivity extends Activity implements TextureView.SurfaceTexture
             cam.setPreviewCallback(this);
             cam.startPreview();
         } catch (Exception e) {
-            Toast.makeText(this, "The camera is not available. Type the code instead.", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, Say.t(this, "The camera is not available. Type the code instead."), Toast.LENGTH_LONG).show();
             finish();
         }
     }

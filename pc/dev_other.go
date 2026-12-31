@@ -7,6 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
+	"image/color"
+	"image/draw"
 	"io/fs"
 	"log"
 	"os"
@@ -19,6 +22,12 @@ import (
 type fake struct {
 	locked atomic.Int32
 	admin  atomic.Bool
+	vol    atomic.Int32
+	quiet  atomic.Bool
+	shut   atomic.Bool
+	near   func(string) int
+	notes  string
+	at     atomic.Pointer[image.Point]
 }
 
 func say(f string, a ...any)            { fmt.Printf("ACT "+f+"\n", a...) }
@@ -103,6 +112,83 @@ func (f *fake) SetAdminWindows(on bool) error {
 	return nil
 }
 func (f *fake) BluetoothAddr() string { return "" }
+
+var fakeClip atomic.Value
+
+func (f *fake) ClipGet() (string, error) { s, _ := fakeClip.Load().(string); return s, nil }
+func (f *fake) ClipSet(s string) error {
+	fakeClip.Store(s)
+	say("clip %s", strings.ReplaceAll(short(s, 60), "\n", "|"))
+	return nil
+}
+func (f *fake) Volume() (int, bool, error) { return int(f.vol.Load()), f.quiet.Load(), nil }
+func (f *fake) SetVolume(n int) error      { say("volume %d", n); f.vol.Store(int32(n)); return nil }
+func (f *fake) SetMute(on bool) error      { say("mute %v", on); f.quiet.Store(on); return nil }
+func (f *fake) Battery() (int, bool)       { return 64, true }
+func (f *fake) Playing() *playing {
+	return &playing{"আমার সোনার বাংলা", "Artist", true}
+}
+func (f *fake) Windows() []window {
+	l := []window{{ID: 7, Title: "Report.xlsx - Excel", App: "EXCEL"}}
+	if !f.shut.Load() {
+		l = append(l, window{ID: 9, Title: "Notes", App: "notepad", Small: true})
+	}
+	return l
+}
+func (f *fake) ShowWindow(id int) error {
+	if id != 7 && id != 9 {
+		return errors.New("That window is already closed.")
+	}
+	say("show %d", id)
+	return nil
+}
+func (f *fake) CloseWindow(id int) error { say("close %d", id); f.shut.Store(id == 9); return nil }
+func (f *fake) WakeReady() string        { return "no" }
+func (f *fake) Near(bt string) int {
+	if f.near != nil {
+		return f.near(bt)
+	}
+	return -1
+}
+
+func (f *fake) Screens() int { return 2 }
+func (f *fake) Grab(n, side int) (*image.RGBA, error) {
+	im := image.NewRGBA(image.Rect(0, 0, min(side, 1600), min(side, 1600)*9/16))
+	for y := 0; y < im.Rect.Dy(); y++ {
+		for x := 0; x < im.Rect.Dx(); x++ {
+			im.SetRGBA(x, y, color.RGBA{uint8(x / 8), uint8(y / 4), uint8(90 * n), 255})
+		}
+	}
+	if p := f.at.Load(); p != nil { // a square where the pointer is
+		draw.Draw(im, image.Rect(p.X-20, p.Y-20, p.X+20, p.Y+20), image.White, image.Point{}, draw.Src)
+	}
+	return im, nil
+}
+func (f *fake) PointAt(n int, x, y float64) {
+	say("at %d %.3f %.3f", n, x, y)
+	f.at.Store(&image.Point{X: int(x * 1600), Y: int(y * 900)})
+}
+
+// Notes reads "number|app|title|text" lines from a file; they count as new.
+func (f *fake) Notes(after int64) (out []pcNote, last int64, err error) {
+	p := os.Getenv("PR_NOTES")
+	if p == "" {
+		p = f.notes
+	}
+	b, err := os.ReadFile(p)
+	if err != nil {
+		return nil, 0, err
+	}
+	for _, l := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+		if v := strings.SplitN(l, "|", 4); len(v) == 4 {
+			n, _ := strconv.ParseInt(v[0], 10, 64)
+			if last = max(last, n); after >= 0 && n > after {
+				out = append(out, pcNote{n, time.Now(), v[1], v[2], v[3]})
+			}
+		}
+	}
+	return
+}
 
 func main() {
 	port, _ := strconv.Atoi(os.Getenv("PR_PORT"))

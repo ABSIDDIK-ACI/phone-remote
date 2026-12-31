@@ -10,7 +10,8 @@ public class UpdateReceiver extends BroadcastReceiver {
 
     @SuppressWarnings("deprecation")
     @Override public void onReceive(Context c, Intent i) {
-        if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(i.getAction())) { Update.schedule(c); Update.tell(c, "Phone Remote was updated", "You have version " + Update.version(c) + " now. Tap to open it."); return; }
+        if (Intent.ACTION_BOOT_COMPLETED.equals(i.getAction())) { NotesService.update(c); return; }
+        if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(i.getAction())) { NotesService.update(c); Update.schedule(c); Update.tell(c, "Phone Remote was updated", "You have version " + Update.version(c) + " now. Tap to open it."); return; }
         if (!DONE.equals(i.getAction()) || !i.hasExtra(PackageInstaller.EXTRA_STATUS)) return;
         int s = i.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
         java.util.function.BiConsumer<Intent, String> a = screen;

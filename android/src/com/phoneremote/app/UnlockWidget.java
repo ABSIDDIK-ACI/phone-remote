@@ -30,7 +30,7 @@ public class UnlockWidget extends AppWidgetProvider {
             if (l.size() == 1 && v.widget(id) == null) v.widget(id, l.get(0)); // so it stays with this PC when more are added
             String s = v.widget(id);
             RemoteViews r = new RemoteViews(c.getPackageName(), R.layout.unlock_widget);
-            r.setTextViewText(R.id.label, l.size() < 2 ? "PC lock" : s == null ? "Choose PC" : l.contains(s) ? v.at(s).name() : "Removed");
+            r.setTextViewText(R.id.label, l.size() < 2 ? Say.t(c, "PC lock") : s == null ? Say.t(c, "Choose PC") : l.contains(s) ? v.at(s).name() : Say.t(c, "Removed"));
             Intent i = new Intent(c, UnlockActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("w", id);
             r.setOnClickPendingIntent(R.id.root, PendingIntent.getActivity(c, id, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
             m.updateAppWidget(id, r);
@@ -62,6 +62,6 @@ public class UnlockWidget extends AppWidgetProvider {
         List<String> l = v.pcs();
         CharSequence[] n = new CharSequence[l.size()];
         for (int i = 0; i < n.length; i++) n[i] = v.at(l.get(i)).name();
-        new android.app.AlertDialog.Builder(a).setTitle(title).setItems(n, (d, i) -> then.accept(l.get(i))).setOnCancelListener(d -> a.finish()).show();
+        new android.app.AlertDialog.Builder(a).setTitle(Say.t(a, title)).setItems(n, (d, i) -> then.accept(l.get(i))).setOnCancelListener(d -> a.finish()).show();
     }
 }

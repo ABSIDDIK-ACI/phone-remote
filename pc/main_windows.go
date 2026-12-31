@@ -299,6 +299,9 @@ func main() {
 		runService()
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "--playing" {
+		os.Exit(runPlaying())
+	}
 	if len(os.Args) > 1 && os.Args[1] == "--wake" {
 		(&win{}).Key("space", nil)
 		return

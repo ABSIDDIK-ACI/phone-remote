@@ -27,6 +27,7 @@ var quickLimit = time.Hour
 
 // platform is everything that touches the operating system.
 type platform interface {
+	desk
 	Move(dx, dy int)
 	Button(b string, down bool)
 	Scroll(dx, dy int)
@@ -69,7 +70,10 @@ type device struct {
 	User    string    `json:"user,omitempty"`
 	Sealed  []byte    `json:"sealed,omitempty"` // password, sealed with a secret only the phone holds
 	Sync    []string  `json:"sync,omitempty"`   // folders this phone may sync, also while the PC is locked
-	owner   string    // Windows user, only in the sign-in service
+	BT      string    `json:"bt,omitempty"`     // the phone's Bluetooth address, seen when it connected
+	Away    bool      `json:"away,omitempty"`   // lock the PC when this phone leaves
+	away    awayState
+	owner   string // Windows user, only in the sign-in service
 	session *session
 	quick   []byte // password sealed with the pass the phone got at the last unlock; never written to disk
 }
@@ -91,6 +95,15 @@ type session struct {
 	enroll chan bool
 	files  *fileSide
 	pad    *pad
+
+	view   *view     // used only where messages are read
+	viewed bool      // the PC was told
+	desk   chan *msg // waiting requests about the desktop
+
+	rest     bool // only waits for notifications, in the background; these four are guarded by server.mu
+	notes    bool
+	noted    int64
+	noteFrom time.Time
 
 	canFiles, canBrowse bool // told by the phone; guarded by server.mu
 }
@@ -150,6 +163,8 @@ func newServer(p platform, dir string, port int) (*server, error) {
 		}
 	}
 	go s.watchLock()
+	go s.watchAway()
+	go s.watchNotes()
 	return s, nil
 }
 
@@ -249,7 +264,14 @@ func (s *server) serve(rw io.ReadWriteCloser, via string) {
 		s.mu.Unlock()
 		return
 	}
-	ses := &session{c: c, d: d, via: via, enroll: make(chan bool, 1)}
+	ses := &session{c: c, d: d, via: via, enroll: make(chan bool, 1), desk: make(chan *msg, 32)}
+	defer close(ses.desk)
+	defer s.startView(ses, false, 0)
+	go func() {
+		for m := range ses.desk {
+			s.desk(ses, m)
+		}
+	}()
 	ses.files = newFileSide(s, ses)
 	defer ses.files.close()
 	ses.pad = &pad{p: s.p}
@@ -258,6 +280,9 @@ func (s *server) serve(rw io.ReadWriteCloser, via string) {
 		d.session.c.rw.Close()
 	}
 	d.session, d.Seen = ses, time.Now()
+	if p, ok := rw.(interface{ Peer() string }); ok && p.Peer() != "" {
+		d.BT = p.Peer()
+	}
 	s.save()
 	s.mu.Unlock()
 	log.Println("connected:", d.Name, "over", via)
@@ -274,12 +299,17 @@ func (s *server) serve(rw io.ReadWriteCloser, via string) {
 	// The phone pings every 5 s, so silence means the link is gone.
 	idle := time.AfterFunc(20*time.Second, func() { rw.Close() })
 	defer idle.Stop()
+	resting := false
 	for {
 		b, err := c.recv()
 		if err != nil {
 			return
 		}
-		idle.Reset(20 * time.Second)
+		wait := 20 * time.Second
+		if resting {
+			wait = 20 * time.Minute // the phone sleeps in between
+		}
+		idle.Reset(wait)
 		if len(b) > 0 && b[0] == 1 {
 			ses.files.data(b)
 			continue
@@ -291,6 +321,19 @@ func (s *server) serve(rw io.ReadWriteCloser, via string) {
 				return
 			}
 			ses.files.handle(x)
+			continue
+		}
+		if m.T == "rest" && !resting && s.owners == nil {
+			resting = true
+			s.mu.Lock()
+			ses.rest = true
+			s.mu.Unlock()
+			idle.Reset(20 * time.Minute)
+			go func() {
+				for ses.c.send(map[string]any{"t": "pong"}) == nil { // tells the phone that the link is alive
+					time.Sleep(4 * time.Minute)
+				}
+			}()
 			continue
 		}
 		s.handle(ses, &m)
@@ -407,6 +450,24 @@ func (s *server) handle(ses *session, m *msg) {
 			err = s.p.Launch(t)
 		}
 		reply("", err)
+	case "clip", "clipget", "vol", "mute", "win", "info":
+		select {
+		case ses.desk <- m: // done one after the other, beside the mouse
+		default:
+		}
+	case "notes":
+		go s.startNotes(ses, m.O, m.S)
+	case "view":
+		s.startView(ses, m.O, m.X)
+	case "viewed":
+		if ses.view != nil {
+			select {
+			case ses.view.ack <- struct{}{}:
+			default:
+			}
+		}
+	case "at":
+		s.point(ses, m)
 	case "lock":
 		reply("", s.p.Lock())
 	case "pow":
@@ -437,7 +498,7 @@ func (s *server) sendState(ses *session) {
 	en := len(ses.d.Sealed) > 0
 	relay := s.relayOf(ses.d)
 	s.mu.Unlock()
-	ses.c.send(map[string]any{"t": "st", "locked": s.p.Locked(), "unlock": en, "ready": s.p.UnlockReady(), "pc": s.name, "via": ses.via, "bt": s.p.BluetoothAddr(), "ips": localIPs(), "relay": relay, "go": s.owners == nil, "pad": map[bool]string{true: "x", false: "k"}[s.p.PadDriver()], "files": s.owners == nil && ses.via != viaInternet})
+	ses.c.send(map[string]any{"t": "st", "locked": s.p.Locked(), "unlock": en, "ready": s.p.UnlockReady(), "pc": s.name, "via": ses.via, "bt": s.p.BluetoothAddr(), "ips": localIPs(), "relay": relay, "go": s.owners == nil, "desk": s.owners == nil, "notes": s.owners == nil, "screen": s.owners == nil && ses.via != viaInternet, "macs": macs(), "pad": map[bool]string{true: "x", false: "k"}[s.p.PadDriver()], "files": s.owners == nil && ses.via != viaInternet})
 }
 
 func (s *server) watchLock() {

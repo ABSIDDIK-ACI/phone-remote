@@ -8,3 +8,4 @@ keystore.pass
 tests/robo/main/
 tests/robo/target/
 __pycache__/
+release/*.key

@@ -18,6 +18,7 @@ function on(type, o) {
   else if (type === 'unlocking') { unlocking = true; lock(); }
   else if (type === 'unlockEnd') { unlocking = false; lock(); }
   else if (type === 'update') { U = o; version(); }
+  else if (type === 'woke') woke(o);
   else if (type === 'moves') { F = o; files(); }
   else if (type === 'answer') { const f = waits.get(o.id); waits.delete(o.id); if (f) f(o); }
   else if (type === 'files') { $('prefs').hidden = true; go('files'); seg('share'); }
@@ -32,7 +33,7 @@ function on(type, o) {
 let adding = false, slot = '', picking = null;
 function pcList(l, tap) { return l.map(p => { const r = el('button', '', 'it'), on = p.slot === A.slot; r.append(line(p.name, on ? $('stat').textContent : ''), el('span', '', 'tick')); r.classList.toggle('sel', on && !picking); r.onclick = () => tap(p); return r; }); }
 function app() {
-  A.pcs = A.pcs || []; const many = A.pcs.length > 1;
+  language(A.ui); $('ui').value = A.ui || 'en'; A.pcs = A.pcs || []; const many = A.pcs.length > 1;
   if (slot !== A.slot) { slot = A.slot; S = {}; unlocking = false; setAir(false); aim(false); changedPC(); }
   $('setup').hidden = A.paired && !adding; $('scancel').hidden = !A.paired; $('name').textContent = A.paired ? A.pc : 'Phone Remote'; $('name').classList.toggle('more', !!A.paired); if (!A.paired) $('pcs').hidden = true;
   if (document.activeElement !== $('label')) $('label').value = A.pc || '';
@@ -45,11 +46,13 @@ function app() {
   version();
   $('nethelp').textContent = A.net ? 'Internet is ready. Automatic uses it when the PC is not nearby. Unlocking from far away always asks for your fingerprint.' : 'To reach the PC from anywhere, turn on Internet in Phone Remote on the PC, then connect once nearby.';
   $('air').hidden = !A.gyro; if (!A.gyro) { $('aimt').textContent = 'Drag to point'; $('aims').textContent = 'This phone has no gyroscope'; }
-  Q('[data-lang]').forEach(b => b.classList.toggle('sel', b.dataset.lang === A.lang)); examples(); lock(); files(); drawPCs(); commands();
+  Q('[data-lang]').forEach(b => b.classList.toggle('sel', b.dataset.lang === A.lang)); examples(); lock(); files(); drawPCs(); commands(); deskState();
 }
 function drawPCs() { if (!$('pcs').hidden && !picking) $('pclist').replaceChildren(...pcList(A.pcs, p => { $('pcs').hidden = true; if (p.slot === A.slot) return; const f = () => Phone.show(p.slot); F.syncing || F.list.some(m => m.state === 'run' || m.state === 'wait') ? ask('Switch to ' + p.name + '?', 'Files are still being copied with ' + A.pc + '. Switching stops that.', 'Switch', f) : f(); })); }
 function pc(m) {
-  if (m.t === 'st') { S = m; gamePage(); if (m.locked === 0) unlocking = false; lock(); files(); }
+  if (m.t === 'st') { S = m; gamePage(); if (m.locked === 0) unlocking = false; lock(); files(); deskState(); }
+  else if (m.t === 'info') info(m);
+  else if (m.t === 'notes') { noteBad = m.s || ''; noteState(); }
   else if (m.t === 'note' || m.t === 'err') { toast(m.s); if (page === 'voice') $('did').textContent = m.s; }
   else if (m.t === 'unlockWait') $('locktext').textContent = 'Press any key on the PC to wake its sign-in screen';
   else if (m.t === 'unlock') { unlocking = false; if (!m.ok) toast(m.s); else Phone.buzz(); lock(); }
@@ -149,7 +152,7 @@ let yes; const ask = (t, p, b, f, good) => { $('askyes').classList.toggle('good'
 $('askno').onclick = () => $('ask').hidden = true; $('askyes').onclick = () => { $('ask').hidden = true; yes(); };
 let powT; function power(a) {
   if (a === 'lock') return send({ t: 'lock' });
-  const L = { sleep: ['Put the PC to sleep?', 'The phone cannot wake it. You will need to press a key on the PC.', 'Sleep'], restart: ['Restart the PC?', 'Unsaved work may be lost. It restarts after 10 seconds.', 'Restart'], shutdown: ['Shut down the PC?', 'Unsaved work may be lost. It shuts down after 10 seconds.', 'Shut down'] }[a];
+  const L = { sleep: ['Put the PC to sleep?', A.wake ? 'If the PC allows it, Wake PC in this app wakes it again on the same network. Otherwise press a key on the PC.' : 'You will need to press a key on the PC to wake it.', 'Sleep'], restart: ['Restart the PC?', 'Unsaved work may be lost. It restarts after 10 seconds.', 'Restart'], shutdown: ['Shut down the PC?', 'Unsaved work may be lost. It shuts down after 10 seconds.', 'Shut down'] }[a];
   ask(...L, () => { if (send({ t: 'pow', s: a }) && a !== 'sleep') { go('media'); $('cancelpow').hidden = false; clearTimeout(powT); powT = setTimeout(() => $('cancelpow').hidden = true, 10000); } });
 }
 Q('[data-pow]').forEach(b => b.onclick = () => power(b.dataset.pow)); $('cancelpow').onclick = () => { send({ t: 'pow', s: 'cancel' }); $('cancelpow').hidden = true; };
@@ -172,6 +175,7 @@ function voice(o) {
 $('scan').onclick = () => Phone.scan();
 $('manual').onclick = () => { const h = $('host').value.trim().toUpperCase(), c = $('code').value.toUpperCase().replace(/[^A-Z2-9]/g, ''); if (h && !/^\d{1,3}(\.\d{1,3}){3}$|^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(h)) return $('pmsg').textContent = 'Type the address shown on the PC, like 192.168.0.12, or leave it empty for Bluetooth.'; if (c.length !== 20) return $('pmsg').textContent = 'The code has 20 letters and numbers.'; document.activeElement.blur(); Phone.pair(h, c); };
 $('btgo').onclick = () => Phone.bluetooth();
+$('ui').onchange = e => Phone.set('ui', e.target.value);
 $('dark').onchange = e => { theme(e.target.checked); Phone.set('dark', String(e.target.checked)); };
 $('mode').onchange = e => Phone.set('mode', e.target.value); $('guard').onchange = e => Phone.set('guard', String(e.target.checked));
 for (const k of ['speed', 'gspeed']) $(k).onchange = e => Phone.set(k, e.target.value);

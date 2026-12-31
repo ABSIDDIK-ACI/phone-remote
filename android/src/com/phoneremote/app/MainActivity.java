@@ -24,6 +24,7 @@ import org.json.*;
 public class MainActivity extends Activity implements SensorEventListener {
     private static final int SCAN = 1, GUARD = 2, BT_ON = 3, PICK = 4, P_CAM = 11, P_MIC = 12, P_BT = 13, P_FILES = 14, P_NOTE = 15;
     private WebView web;
+    private FrameLayout root;
     // These three belong together and change when the user switches to another PC.
     private volatile Vault vault;
     private volatile Link link;
@@ -47,7 +48,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         attach(vault(null));
         if (b == null) take(getIntent());
         sensors = getSystemService(SensorManager.class);
-        FrameLayout root = new FrameLayout(this);
+        root = new FrameLayout(this);
         web = new WebView(this);
         web.setOverScrollMode(View.OVER_SCROLL_NEVER);
         WebSettings s = web.getSettings();
@@ -79,7 +80,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     }
 
     private int edgeTop, edgeBottom;
-    private void edges() { emit("edge", "t", edgeTop, "b", edgeBottom); }
+    private void edges() { fitScreen(); emit("edge", "t", edgeTop, "b", edgeBottom); }
 
     /** The parts around the page: system bars and what shows before the page is drawn. */
     @SuppressWarnings("deprecation")
@@ -103,7 +104,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     // ---- several PCs ----
     /** Works with this PC from now on. The link is started separately. */
     private void attach(Vault v) {
-        if (link != null) { link.stop(); phone.files.close(); if (pad.on()) { game("", false); emit("back"); } gyro(false); unsent.put(vault.slot, phone.files.failed()); }
+        if (link != null) { closeScreen(); link.stop(); phone.files.close(); if (pad.on()) { game("", false); emit("back"); } gyro(false); unsent.put(vault.slot, phone.files.failed()); }
         vault = v;
         state = "stopped";
         via = why = "";
@@ -135,7 +136,9 @@ public class MainActivity extends Activity implements SensorEventListener {
         if (mine) link.stop();
         Vault v = vault(slot);
         PhoneFiles.forget(this, v);
+        PcNotes.clear(this, slot);
         v.forget();
+        NotesService.update(getApplicationContext());
         unsent.remove(slot);
         if (mine) { attach(vault(null)); if (visible && open) link.start(); }
         else { PhoneFiles.schedule(getApplicationContext(), vault); UnlockWidget.refresh(getApplicationContext()); }
@@ -167,6 +170,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     @Override protected void onStop() {
         super.onStop();
         visible = false;
+        closeScreen();
         left = SystemClock.elapsedRealtime();
         if (sideways) { game("", false); emit("back"); }
         gyro(false);
@@ -340,6 +344,7 @@ public class MainActivity extends Activity implements SensorEventListener {
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, P_NOTE);
         }
         Update.schedule(getApplicationContext());
+        NotesService.update(getApplicationContext());
         tellUpdate();
         if (allowInstall) { allowInstall = false; if (getPackageManager().canRequestPackageInstalls()) update(); else emit("toast", "s", "Updates need the permission to install apps. Tap Update to try again."); }
         else checkUpdate(false);
@@ -369,7 +374,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         open = false;
         web.setVisibility(View.INVISIBLE);
         if (Build.VERSION.SDK_INT >= 30) {
-            new BiometricPrompt.Builder(this).setTitle("Open Phone Remote")
+            new BiometricPrompt.Builder(this).setTitle(Say.t(this, "Open Phone Remote"))
                 .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK | BiometricManager.Authenticators.DEVICE_CREDENTIAL).build()
                 .authenticate(new CancellationSignal(), getMainExecutor(), new BiometricPrompt.AuthenticationCallback() {
                     @Override public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult r) { if (visible) enter(); else { open = true; left = SystemClock.elapsedRealtime(); } }
@@ -377,7 +382,7 @@ public class MainActivity extends Activity implements SensorEventListener {
                 });
         } else {
             guarding = true;
-            startActivityForResult(getSystemService(KeyguardManager.class).createConfirmDeviceCredentialIntent("Open Phone Remote", null), GUARD);
+            startActivityForResult(getSystemService(KeyguardManager.class).createConfirmDeviceCredentialIntent(Say.t(this, "Open Phone Remote"), null), GUARD);
         }
     }
 
@@ -402,15 +407,77 @@ public class MainActivity extends Activity implements SensorEventListener {
         try { for (String s : vault.pcs()) pcs.put(new JSONObject().put("slot", s).put("name", vault.at(s).name())); } catch (JSONException e) { throw new IllegalStateException(e); }
         emit("app", "paired", vault.paired(), "pc", vault.paired() ? vault.name() : "", "slot", vault.slot, "pcs", pcs, "link", state, "via", via, "why", why, "mode", p.getString("mode", "auto"),
             "guard", g.getBoolean("guard", true), "dark", g.getBoolean("dark", true), "speed", g.getInt("speed", 5), "gspeed", g.getInt("gspeed", 5), "aspeed", g.getInt("aspeed", 5), "tiltdeg", g.getInt("tiltdeg", 35), "gmode", g.getString("gmode", "auto"), "gkeys", g.getString("gkeys", "wasd"), "layout", g.getString("layout", "{}"), "cmds", g.getString("cmds", "[]"), "lang", g.getString("lang", "en-US"),
-            "bt", !p.getString("bt", "").isEmpty(), "net", link.hasRelay(), "ver", version(), "hasUnlock", vault.hasUnlock(), "gyro", sensors.getDefaultSensor(Sensor.TYPE_GYROSCOPE) != null);
+            "bt", !p.getString("bt", "").isEmpty(), "net", link.hasRelay(), "ui", g.getString("ui", "en"), "wake", link.canWake(), "notes", PcNotes.wanted(vault), "ver", version(), "hasUnlock", vault.hasUnlock(), "gyro", sensors.getDefaultSensor(Sensor.TYPE_GYROSCOPE) != null);
     }
 
-    private void onLink(String s, String v, String w) { state = s; via = v; why = w; web.setKeepScreenOn(s.equals("connected")); push(); }
+    private void onLink(String s, String v, String w) { if (!s.equals("connected")) closeScreen(); state = s; via = v; why = w; web.setKeepScreenOn(s.equals("connected")); push(); }
 
     private void onMessage(JSONObject m) {
         if (m.optString("t").equals("enroll")) enroll(m.optString("s"));
+        else if (m.optString("t").equals("view")) { if (screen != null) screen.message(m); }
+        else if (m.optString("t").equals("clip")) copied(m.optString("s"));
         else if (m.optString("need").equals("finger")) runOnUiThread(() -> { vault.dropPass(); emit("unlockEnd"); unlockFinger(); });
-        else { emit("pc", m); if (m.has("relay")) runOnUiThread(this::push); }
+        else { if (screen != null && m.optString("t").equals("st") && m.optInt("locked") == 0) screen.again(); emit("pc", m); if (m.has("relay")) runOnUiThread(this::push); }
+    }
+
+    // ---- the PC's screen ----
+    private ScreenView screen;
+
+    private void fitScreen() {
+        float d = getResources().getDisplayMetrics().density;
+        if (screen != null) screen.setPadding(0, Math.round(edgeTop * d), 0, Math.round(edgeBottom * d));
+    }
+
+    private void openScreen() {
+        if (screen != null || !state.equals("connected")) return;
+        Link l = link;
+        screen = new ScreenView(this, new ScreenView.Pc() {
+            @Override public void send(String json) { l.send(json); }
+            @Override public void close() { closeScreen(); }
+        });
+        l.screen = screen::data;
+        root.addView(screen, new FrameLayout.LayoutParams(-1, -1));
+        fitScreen();
+        sideways = true;
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_FULL_USER);
+        bars(false);
+    }
+
+    private void closeScreen() {
+        if (screen == null) return;
+        link.screen = null;
+        link.send("{\"t\":\"view\",\"ok\":false}");
+        root.removeView(screen);
+        screen = null;
+        getSystemService(android.view.inputmethod.InputMethodManager.class).hideSoftInputFromWindow(web.getWindowToken(), 0);
+        sideways(false);
+    }
+
+    // ---- notifications of the PC ----
+    private void notesChanged(boolean on) {
+        if (on && Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, P_NOTE);
+        if (on) { vault.p.edit().remove("noteLast").commit(); link.send(PcNotes.ask(vault)); } // not what came before
+        else { link.send("{\"t\":\"notes\",\"ok\":false}"); PcNotes.clear(this, vault.slot); }
+        NotesService.update(getApplicationContext());
+    }
+
+    // ---- clipboard ----
+    static final int CLIP_MAX = 60000; // bytes as sent; has to fit in one message
+
+    private void clipSend() {
+        ClipData c = getSystemService(ClipboardManager.class).getPrimaryClip();
+        CharSequence t = c == null || c.getItemCount() == 0 ? null : c.getItemAt(0).getText();
+        if (t == null || t.length() == 0) { emit("toast", "s", "Copy some text on the phone first. Pictures and files can be sent on the Files page."); return; }
+        try {
+            String m = new JSONObject().put("t", "clip").put("s", t.toString()).toString();
+            if (m.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > CLIP_MAX) { emit("toast", "s", "The copied text is too long. Share it as a file."); return; }
+            if (!link.send(m)) emit("toast", "s", "Not connected to the PC.");
+        } catch (JSONException e) { throw new IllegalStateException(e); }
+    }
+
+    private void copied(String t) {
+        try { getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("PC", t)); } catch (RuntimeException e) { emit("toast", "s", "The phone did not accept the text."); return; }
+        emit("toast", "s", "Copied from the PC. Paste it anywhere on the phone.");
     }
 
     // ---- fingerprint ----
@@ -487,14 +554,18 @@ public class MainActivity extends Activity implements SensorEventListener {
     private void sideways(boolean on) {
         sideways = on;
         setRequestedOrientation(on ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE : ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
+        bars(!on);
+        if (!on) theme(vault.g.getBoolean("dark", true));
+    }
+
+    private void bars(boolean on) {
         if (Build.VERSION.SDK_INT >= 30) {
             WindowInsetsController c = getWindow().getInsetsController();
             if (c != null) {
                 c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-                if (on) c.hide(WindowInsets.Type.systemBars()); else c.show(WindowInsets.Type.systemBars());
+                if (on) c.show(WindowInsets.Type.systemBars()); else c.hide(WindowInsets.Type.systemBars());
             }
-        } else getWindow().getDecorView().setSystemUiVisibility(on ? View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY : 0);
-        if (!on) theme(vault.g.getBoolean("dark", true));
+        } else getWindow().getDecorView().setSystemUiVisibility(!on ? View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY : 0);
     }
 
     @SuppressWarnings("deprecation")
@@ -513,7 +584,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     }
 
     @SuppressWarnings("deprecation") // the app only comes with Android 9 and later, where this still works
-    @Override public void onBackPressed() { if (sideways) emit("back"); else super.onBackPressed(); }
+    @Override public void onBackPressed() { if (screen != null) closeScreen(); else if (sideways) emit("back"); else super.onBackPressed(); }
 
     // ---- gyro pointer ----
     private void gyro(boolean on) {
@@ -660,6 +731,9 @@ public class MainActivity extends Activity implements SensorEventListener {
         @JavascriptInterface public void tilt(boolean on) { runOnUiThread(() -> sense(false, on)); }
         @JavascriptInterface public void center() { pad.center(); }
         @JavascriptInterface public void volumeKeys(boolean on) { runOnUiThread(() -> { volKeys = on; }); }
+        @JavascriptInterface public void screen() { runOnUiThread(MainActivity.this::openScreen); }
+        @JavascriptInterface public void clipSend() { runOnUiThread(MainActivity.this::clipSend); }
+        @JavascriptInterface public void wake() { Link l = link; work.execute(() -> { boolean ok = l.canWake() && l.wake(); emit("woke", "ok", ok); }); }
         @JavascriptInterface public void buzz() { runOnUiThread(() -> web.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)); }
         @JavascriptInterface public void listen(String l) { runOnUiThread(() -> { lang = l; MainActivity.this.listen(); }); }
         @JavascriptInterface public void stopListening() { runOnUiThread(() -> { if (speech != null) speech.stopListening(); }); }
@@ -711,16 +785,18 @@ public class MainActivity extends Activity implements SensorEventListener {
         @JavascriptInterface public void update() { runOnUiThread(MainActivity.this::update); }
         @JavascriptInterface public void set(String k, String v) {
             runOnUiThread(() -> {
-                SharedPreferences.Editor e = (k.equals("mode") ? vault.p : vault.g).edit();
+                SharedPreferences.Editor e = (k.equals("mode") || k.equals("notes") ? vault.p : vault.g).edit();
                 switch (k) {
                     case "updates": e.putBoolean(k, v.equals("true")); break;
+                    case "notes": e.putBoolean(k, v.equals("true")); break;
                     case "guard": e.putBoolean(k, v.equals("true")); break;
                     case "dark": e.putBoolean(k, v.equals("true")); theme(v.equals("true")); break;
                     case "speed": case "gspeed": case "aspeed": case "tiltdeg": e.putInt(k, Integer.parseInt(v)); break;
-                    case "lang": case "mode": case "gmode": case "gkeys": case "layout": case "cmds": e.putString(k, v); break;
+                    case "ui": case "lang": case "mode": case "gmode": case "gkeys": case "layout": case "cmds": e.putString(k, v); break;
                     default: return;
                 }
-                e.commit();
+                e.commit(); if (k.equals("ui")) UnlockWidget.refresh(MainActivity.this);
+                if (k.equals("notes")) notesChanged(v.equals("true"));
                 if (k.equals("updates")) { Update.schedule(getApplicationContext()); tellUpdate(); MainActivity.this.checkUpdate(false); }
                 if (k.equals("mode")) {
                     if (link.wantsBluetooth() && !link.canBluetooth()) askBluetooth(null, false);

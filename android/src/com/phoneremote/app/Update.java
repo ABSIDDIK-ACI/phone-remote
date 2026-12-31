@@ -109,8 +109,8 @@ final class Update {
 
     static void tell(Context c, String title, String text) {
         NotificationManager m = c.getSystemService(NotificationManager.class);
-        m.createNotificationChannel(new NotificationChannel("updates", "New versions", NotificationManager.IMPORTANCE_DEFAULT));
-        m.notify(2, new Notification.Builder(c, "updates").setSmallIcon(R.drawable.unlock).setContentTitle(title).setContentText(text).setAutoCancel(true)
+        m.createNotificationChannel(new NotificationChannel("updates", Say.t(c, "New versions"), NotificationManager.IMPORTANCE_DEFAULT));
+        m.notify(2, new Notification.Builder(c, "updates").setSmallIcon(R.drawable.unlock).setContentTitle(Say.t(c, title)).setContentText(Say.t(c, text)).setAutoCancel(true)
             .setContentIntent(PendingIntent.getActivity(c, 2, new Intent(c, MainActivity.class), PendingIntent.FLAG_IMMUTABLE)).build());
     }
 

@@ -65,6 +65,7 @@ func (s *server) startUI() (string, error) {
 	api("pair", func(_, _ string) (any, error) { return s.uiPair() })
 	api("unlock", func(id, _ string) (any, error) { return map[string]any{}, s.setupUnlock(id) })
 	api("unlock-off", func(id, _ string) (any, error) { return map[string]any{}, s.clearUnlock(id) })
+	api("away", func(id, on string) (any, error) { return map[string]any{}, s.setAway(id, on == "on") })
 	api("remove", func(id, _ string) (any, error) { return map[string]any{}, s.remove(id) })
 	api("admin-windows", func(_, on string) (any, error) { return map[string]any{}, s.p.SetAdminWindows(on == "on") })
 	api("theme", func(_, t string) (any, error) {
@@ -147,10 +148,13 @@ func (s *server) uiState() map[string]any {
 		via, files, browse := "", false, false
 		if d.session != nil {
 			via, files, browse = d.session.via, d.session.canFiles, d.session.canBrowse
+			if d.session.rest {
+				via += ", for notifications"
+			}
 		}
-		ds = append(ds, map[string]any{"id": d.ID, "name": d.Name, "via": via, "seen": d.Seen.Unix(), "unlock": len(d.Sealed) > 0, "files": files, "sync": d.Sync, "browse": browse})
+		ds = append(ds, map[string]any{"id": d.ID, "name": d.Name, "via": via, "seen": d.Seen.Unix(), "unlock": len(d.Sealed) > 0, "files": files, "away": d.Away, "sync": d.Sync, "browse": browse})
 	}
-	return map[string]any{"update": s.updateState(), "pc": s.name, "ips": localIPs(), "port": s.port, "net": s.netState, "signin": s.signin, "admin": s.p.AdminWindows(), "pad": s.p.PadDriver(), "relay": s.cfg.Relay != nil, "relayState": s.relayState, "bt": s.p.BluetoothAddr(), "ready": s.p.UnlockReady(),
+	return map[string]any{"update": s.updateState(), "wake": s.p.WakeReady(), "pc": s.name, "ips": localIPs(), "port": s.port, "net": s.netState, "signin": s.signin, "admin": s.p.AdminWindows(), "pad": s.p.PadDriver(), "relay": s.cfg.Relay != nil, "relayState": s.relayState, "bt": s.p.BluetoothAddr(), "ready": s.p.UnlockReady(),
 		"offer": len(s.offer.paths), "moves": s.moveList(), "saveDir": s.p.SaveDir(), "devices": ds, "pairing": s.code != "" && time.Now().Before(s.codeEnds), "paired": s.paired}
 }
 

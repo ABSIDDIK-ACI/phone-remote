@@ -74,3 +74,21 @@ Both programs read `update.json` from the latest public release on GitHub (`upda
 For each release: raise the versions, build, run `release/make.sh 1.13.0 "What is new."`, and publish **three** files: `PhoneRemoteSetup.exe`, `PhoneRemote.apk` and `update.json`. The tag has to be `v` and the version. A fork needs its own key and address.
 
 `tests/update.sh` updates a real installation under Wine from a local stand-in for GitHub.
+
+## The PC at hand (1.13, PC and phone)
+
+`pc/desk.go`, `pc/desk_windows.go` and `android/assets/desk.js`. Everything here needs an unlocked PC and answers nothing at the lock screen.
+
+- Clipboard: two buttons on the Keys page, text only, up to about 60 KB. Nothing is copied by itself.
+- Media page: volume, battery, what is playing, open windows to bring to the front or close. The phone asks every 3 seconds while that page is open (9 over the internet). What is playing comes from Windows' media sessions, read by a helper process (`--playing`) that ends 20 seconds after the last question.
+- Wake PC: the PC tells its network addresses, and the phone sends wake-up packets on the same network. Whether it works depends on the network adapter; the PC page shows if Windows allows it.
+- Lock when I walk away: off by default, per phone, on the PC page. Every 20 seconds the PC asks the phone's Bluetooth for an answer. It locks after three misses in a row, only if the phone answered before, and never while another such phone is near or Bluetooth is off. It needs one connection over Bluetooth first, to learn the phone's address.
+
+## The PC screen (1.14, PC and phone)
+`pc/view.go` cuts the picture into 256 x 128 tiles and sends the ones that changed as JPEG; `ScreenView.java` draws them and turns touches into `at` messages (0 to 65535 across the screen). One picture is on its way at a time, the phone answers each with `viewed`. Wi-Fi gets up to 1920 wide, Bluetooth 1280. Calm parts are sent again sharper. It is refused over the internet and while the PC is locked, and the tray says when a phone starts looking.
+
+## PC notifications (1.15, PC and phone)
+`pc/notes_windows.go` reads Windows' own notification database, read only, through winsqlite3.dll. Microsoft does not document its layout, so an update of Windows may break it; the phone then says so. The phone keeps a resting connection in `NotesService.java`, which does not count as in use and answers about every four minutes. While the PC is locked only phones with fingerprint unlock get them. Not over the internet.
+
+## Bangla (1.15, phone)
+The page is written in English. `assets/lang.js` exchanges every text as it appears, with the words in `assets/bn.js`; `Say.java` reads the same file for what Android shows. A new text needs a line in `bn.js`; texts with a name or number in them go under `forms`. Names, files and window titles are left alone (the list `OWN` in `lang.js`). The test part `bangla` in `tests/ui.py` fails when English is left on a screen or a button gets too narrow.

@@ -30,9 +30,16 @@ final class Link {
     private ExecutorService writer = Executors.newSingleThreadExecutor();
     /** Copies files, when this link belongs to a part of the app that does that. */
     volatile Files files;
+    /** Gets the pieces of the PC's screen while it is shown. */
+    volatile java.util.function.Consumer<byte[]> screen;
     volatile java.util.function.BooleanSupplier browse = () -> false;
     /** For work in the background: never goes over the internet. */
     boolean nearOnly;
+    /** Only waits for notifications, sparing the battery. Gives way to any other link. */
+    boolean rest;
+    static int REST_WAIT = 300000;
+    private final Object gate = new Object();
+    private boolean hurry;
     private static final Map<String, Link> current = new HashMap<>(); // a PC keeps one connection per phone, so there is one for each PC here too
     private final Set<String> strangers = Collections.synchronizedSet(new HashSet<>()); // addresses where another PC answered
     private int dx, dy;
@@ -59,7 +66,7 @@ final class Link {
     }
 
     boolean running() { return worker != null; }
-    static boolean active(String slot) { synchronized (current) { Link l = current.get(slot); return l != null && l.running(); } }
+    static boolean active(String slot) { synchronized (current) { Link l = current.get(slot); return l != null && l.running() && !l.rest; } }
 
     /** Tells the PC that files can be copied, and if it may look at the phone's folders. */
     void caps() { if (files != null) send("{\"t\":\"caps\",\"ok\":" + browse.getAsBoolean() + "}"); }
@@ -77,6 +84,7 @@ final class Link {
         close(sock);
         close(trying);
         if (t != null) t.interrupt();
+        if (t != null && !rest) NotesService.poke();
     }
 
     /** The internet connection says goodbye when it closes, and Android ends an app that does that on its main thread. */
@@ -115,17 +123,24 @@ final class Link {
                 via = w.via;
                 ui.onLink("connected", w.via, "");
                 caps();
+                if (rest) pr.send("{\"t\":\"rest\"}");
+                if (!far && PcNotes.wanted(vault)) pr.send(PcNotes.ask(vault));
                 Thread ping = pinger(me, pr, w.c);
                 try {
                     while (worker == me) {
                         byte[] b = pr.next();
                         heard = SystemClock.elapsedRealtime();
                         if (b.length > 0 && b[0] == 1) { if (files != null) files.data(b); continue; }
+                        if (b.length > 0 && b[0] == 2) { java.util.function.Consumer<byte[]> s = screen; if (s != null) s.accept(b); continue; }
                         JSONObject m = new JSONObject(new String(b, StandardCharsets.UTF_8));
                         if (files != null && m.optString("t").equals("f")) { files.handle(m); continue; }
                         if (files != null && m.optString("t").equals("st") && m.optBoolean("files") && !far) files.up();
                         if ("st".equals(m.optString("t")) && m.optString("bt").length() == 17) vault.p.edit().putString("bt", m.getString("bt")).apply();
                         if (m.has("ips") && m.getJSONArray("ips").length() > 0) vault.p.edit().putString("hosts", m.getJSONArray("ips").join(",").replace("\"", "")).apply();
+                        if (m.has("macs")) vault.p.edit().putString("macs", m.getJSONArray("macs").join(",").replace("\"", "")).apply();
+                        if (m.optString("t").equals("toast")) { PcNotes.show(ctx, vault, m); continue; }
+                        if (m.optString("t").equals("notes")) PcNotes.answer(vault, m);
+                        if (rest && m.optString("t").equals("st") && !m.optBoolean("notes")) { stop(); break; } // an older program on the PC
                         if (m.has("relay")) saveRelay(m.optJSONObject("relay"));
                         ui.onMessage(m);
                     }
@@ -146,8 +161,8 @@ final class Link {
             if (w != null) close(w.c);
             if (worker != me) break;
             ui.onLink("offline", "", why);
-            try { Thread.sleep(wait); } catch (InterruptedException e) { break; }
-            wait = Math.min(6000, wait * 2);
+            try { synchronized (gate) { if (!hurry) gate.wait(wait); if (hurry) wait = 400; hurry = false; } } catch (InterruptedException e) { break; }
+            wait = Math.min(rest ? REST_WAIT : 6000, wait * 2);
         }
         if (worker == null) ui.onLink("stopped", "", "");
     }
@@ -156,14 +171,26 @@ final class Link {
         Thread t = new Thread(() -> {
             try {
                 while (worker == owner) {
-                    Thread.sleep(4000);
-                    if (SystemClock.elapsedRealtime() - heard > 13000) { close(c); return; }
+                    Thread.sleep(rest ? 60000 : 4000);
+                    if (SystemClock.elapsedRealtime() - heard > (rest ? 600000 : 13000)) { close(c); return; }
                     pr.send("{\"t\":\"ping\"}");
                 }
             } catch (InterruptedException | IOException e) { /* link ended */ }
         }, "ping");
         t.start();
         return t;
+    }
+
+    /** The phone woke up or joined a network: look for the PC now, or check that it is still there. */
+    void nudge() {
+        Proto pr = proto;
+        if (pr == null) { synchronized (gate) { hurry = true; gate.notifyAll(); } return; }
+        Closeable s = sock;
+        long at = SystemClock.elapsedRealtime();
+        new Thread(() -> {
+            try { pr.send("{\"t\":\"ping\"}"); Thread.sleep(6000); if (heard < at && proto == pr) close(s); }
+            catch (IOException e) { close(s); } catch (InterruptedException e) { /* ended */ }
+        }, "nudge").start();
     }
 
     /** The key exchange has to finish quickly, or the connection is dropped. */
@@ -328,6 +355,50 @@ final class Link {
         } catch (IOException ignored) { }
         return null;
     }
+
+    static final int[] WAKE_PORTS = {9, 7};
+
+    /** What a sleeping network adapter listens for: six times FF, then its own address sixteen times. */
+    static byte[] magic(String mac) {
+        byte[] a = Proto.unhex(mac.replace(":", "")), b = new byte[102];
+        for (int i = 0; i < 102; i++) b[i] = i < 6 ? (byte) 255 : a[(i - 6) % 6];
+        return b;
+    }
+
+    /** Asks the PC to wake up. Says false when this phone is on no network that the PC could be on. */
+    boolean wake() {
+        String macs = vault.p.getString("macs", "");
+        Network n = wifi();
+        boolean sent = false;
+        try (DatagramSocket u = new DatagramSocket()) {
+            if (n != null) n.bindSocket(u);
+            u.setBroadcast(true);
+            Set<InetAddress> to = new LinkedHashSet<>();
+            for (NetworkInterface i : Collections.list(NetworkInterface.getNetworkInterfaces()))
+                for (InterfaceAddress a : i.getInterfaceAddresses()) if (a.getBroadcast() != null) to.add(a.getBroadcast());
+            if (to.isEmpty()) return false; // only mobile data
+            to.add(InetAddress.getByName("255.255.255.255"));
+            for (String h : hosts()) try { to.add(InetAddress.getByAddress(ip(h))); } catch (IOException | IllegalArgumentException ignored) { }
+            for (int k = 0; k < 5; k++) {
+                for (String m : macs.split(",")) if (m.length() == 17) {
+                    byte[] b = magic(m);
+                    for (InetAddress a : to) for (int port : WAKE_PORTS) try { u.send(new DatagramPacket(b, b.length, a, port)); sent = true; } catch (IOException ignored) { }
+                }
+                SystemClock.sleep(150);
+            }
+        } catch (IOException ignored) { }
+        return sent;
+    }
+
+    private static byte[] ip(String h) {
+        String[] p = h.split("\\.");
+        if (p.length != 4) throw new IllegalArgumentException();
+        byte[] b = new byte[4];
+        for (int i = 0; i < 4; i++) b[i] = (byte) Integer.parseInt(p[i]);
+        return b;
+    }
+
+    boolean canWake() { return !vault.p.getString("macs", "").isEmpty(); }
 
     private volatile String via = "";
     String via() { return via; }

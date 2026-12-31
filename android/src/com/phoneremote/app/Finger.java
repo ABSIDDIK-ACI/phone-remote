@@ -10,8 +10,8 @@ final class Finger {
     interface WithCipher { void run(Cipher c) throws Exception; }
 
     static void ask(Activity a, String title, String text, Cipher c, WithCipher ok, Runnable no) {
-        BiometricPrompt.Builder b = new BiometricPrompt.Builder(a).setTitle(title).setSubtitle(text)
-            .setNegativeButton("Cancel", a.getMainExecutor(), (d, w) -> no.run());
+        BiometricPrompt.Builder b = new BiometricPrompt.Builder(a).setTitle(Say.t(a, title)).setSubtitle(Say.t(a, text))
+            .setNegativeButton(Say.t(a, "Cancel"), a.getMainExecutor(), (d, w) -> no.run());
         if (Build.VERSION.SDK_INT >= 30) b.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG);
         if (Build.VERSION.SDK_INT >= 29) b.setConfirmationRequired(false);
         b.build().authenticate(new BiometricPrompt.CryptoObject(c), new CancellationSignal(), a.getMainExecutor(), new BiometricPrompt.AuthenticationCallback() {

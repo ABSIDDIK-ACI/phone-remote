@@ -15,8 +15,8 @@ public class TransferService extends Service {
 
     @Override public int onStartCommand(Intent i, int f, int id) {
         NotificationManager m = getSystemService(NotificationManager.class);
-        m.createNotificationChannel(new NotificationChannel("files", "Copying files", NotificationManager.IMPORTANCE_LOW));
-        Notification n = new Notification.Builder(this, "files").setSmallIcon(R.drawable.unlock).setContentTitle("Copying files").setContentText("Between this phone and your PC").setOngoing(true)
+        m.createNotificationChannel(new NotificationChannel("files", Say.t(this, "Copying files"), NotificationManager.IMPORTANCE_LOW));
+        Notification n = new Notification.Builder(this, "files").setSmallIcon(R.drawable.unlock).setContentTitle(Say.t(this, "Copying files")).setContentText(Say.t(this, "Between this phone and your PC")).setOngoing(true)
             .setContentIntent(PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), PendingIntent.FLAG_IMMUTABLE)).build();
         try { if (Build.VERSION.SDK_INT >= 29) startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC); else startForeground(1, n); }
         catch (RuntimeException e) { stopSelf(); return START_NOT_STICKY; }
