@@ -22,7 +22,7 @@ import javax.crypto.Cipher;
 import org.json.*;
 
 public class MainActivity extends Activity implements SensorEventListener {
-    private static final int SCAN = 1, GUARD = 2, BT_ON = 3, PICK = 4, P_CAM = 11, P_MIC = 12, P_BT = 13, P_FILES = 14;
+    private static final int SCAN = 1, GUARD = 2, BT_ON = 3, PICK = 4, P_CAM = 11, P_MIC = 12, P_BT = 13, P_FILES = 14, P_NOTE = 15;
     private WebView web;
     // These three belong together and change when the user switches to another PC.
     private volatile Vault vault;
@@ -250,6 +250,67 @@ public class MainActivity extends Activity implements SensorEventListener {
         catch (ActivityNotFoundException e) { startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)); }
     }
 
+    // ---- updates of this app ----
+    private volatile String updating = "", updateErr = ""; // "", check, get, run
+    private volatile int percent;
+    private boolean allowInstall; // waiting for the user in Android's settings
+
+    private void tellUpdate() {
+        JSONObject d = Update.next(this);
+        emit("update", "v", d == null ? "" : d.optString("v"), "notes", d == null ? new JSONArray() : d.optJSONArray("notes") == null ? new JSONArray() : d.optJSONArray("notes"), "state", updating, "percent", percent, "err", updateErr,
+            "on", Update.wanted(this), "at", vault.g.getLong("releaseAt", 0));
+        if (d != null && visible) vault.g.edit().putString("told", d.optString("v")).apply(); // no notification for what is on the screen
+    }
+
+    private void checkUpdate(boolean asked) {
+        if (!updating.isEmpty() || !asked && !(Update.wanted(this) && Update.due(this))) return;
+        updating = "check";
+        updateErr = "";
+        if (asked) tellUpdate();
+        work.execute(() -> {
+            try { Update.check(this); }
+            catch (java.security.GeneralSecurityException | JSONException e) { if (asked) updateErr = "The update information could not be trusted, so it was not used."; }
+            catch (Exception e) { if (asked) updateErr = "GitHub could not be reached. Check the internet and try again."; }
+            updating = "";
+            if (asked || Update.next(this) != null) runOnUiThread(this::tellUpdate);
+        });
+    }
+
+    @SuppressLint("InlinedApi")
+    private void update() {
+        JSONObject d = Update.next(this);
+        if (d == null || !updating.isEmpty()) return;
+        if (phone.busy()) { emit("toast", "s", "Files are still being copied. Update when they are done."); return; }
+        if (!getPackageManager().canRequestPackageInstalls()) {
+            allowInstall = true;
+            try { startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName()))); }
+            catch (ActivityNotFoundException e) { emit("toast", "s", "Allow Phone Remote to install apps in the phone's settings, then try again."); }
+            return;
+        }
+        updating = "get";
+        updateErr = "";
+        percent = 0;
+        tellUpdate();
+        UpdateReceiver.screen = (ask, err) -> runOnUiThread(() -> {
+            updating = "";
+            updateErr = err == null ? "" : err;
+            if (ask != null) try { startActivity(ask); } catch (ActivityNotFoundException | SecurityException e) { updateErr = "The update was not installed. Try again."; }
+            tellUpdate();
+        });
+        work.execute(() -> {
+            try {
+                java.io.File f = Update.fetch(this, d, p -> { percent = p; runOnUiThread(this::tellUpdate); });
+                updating = "run";
+                runOnUiThread(this::tellUpdate);
+                Update.install(this, f);
+                return;
+            } catch (java.security.GeneralSecurityException e) { updateErr = "The downloaded file is damaged, so it was not installed. Try again."; }
+            catch (Exception e) { android.util.Log.w("PhoneRemote", "update", e); updateErr = updating.equals("run") ? "The update was not installed. Try again." : "The download stopped. Check the internet and try again."; }
+            updating = "";
+            runOnUiThread(this::tellUpdate);
+        });
+    }
+
     private interface Job { JSONObject run() throws Exception; }
     /** Answers the page later, with the number it gave. */
     private void answer(int n, Job j) {
@@ -260,7 +321,7 @@ public class MainActivity extends Activity implements SensorEventListener {
         });
     }
 
-    @Override protected void onDestroy() { super.onDestroy(); if (speech != null) speech.destroy(); link.stop(); phone.files.close(); work.shutdownNow(); TransferService.stop(getApplicationContext()); ready = false; web.destroy(); }
+    @Override protected void onDestroy() { super.onDestroy(); if (speech != null) speech.destroy(); link.stop(); phone.files.close(); work.shutdownNow(); UpdateReceiver.screen = null; TransferService.stop(getApplicationContext()); ready = false; web.destroy(); }
 
     private void enter() {
         open = true;
@@ -274,6 +335,14 @@ public class MainActivity extends Activity implements SensorEventListener {
         sendShared();
         // Without this permission Android hides Bluetooth from the app. Ask once; the connection bar asks again on a tap.
         if (vault.paired() && !link.canBluetooth() && !vault.g.getBoolean("btAsked", false) && link.wantsBluetooth()) askBluetooth(null, false);
+        else if (Build.VERSION.SDK_INT >= 33 && vault.paired() && Update.wanted(this) && !vault.g.getBoolean("noteAsked", false) && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            vault.g.edit().putBoolean("noteAsked", true).apply(); // to tell about new versions
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, P_NOTE);
+        }
+        Update.schedule(getApplicationContext());
+        tellUpdate();
+        if (allowInstall) { allowInstall = false; if (getPackageManager().canRequestPackageInstalls()) update(); else emit("toast", "s", "Updates need the permission to install apps. Tap Update to try again."); }
+        else checkUpdate(false);
     }
 
     private Runnable afterBt;
@@ -579,7 +648,7 @@ public class MainActivity extends Activity implements SensorEventListener {
 
     /** Called from the bundled page only; no web content is ever loaded. */
     private final class Bridge {
-        @JavascriptInterface public void ready() { runOnUiThread(() -> { ready = true; tellFiles(); edges(); push(); if (open) sendShared(); }); }
+        @JavascriptInterface public void ready() { runOnUiThread(() -> { ready = true; tellFiles(); edges(); tellUpdate(); push(); if (open) sendShared(); }); }
         @JavascriptInterface public boolean send(String json) { return link.send(json); }
         @JavascriptInterface public void move(int x, int y) { link.move(x, y); }
         @JavascriptInterface public void unlock() { runOnUiThread(MainActivity.this::unlock); }
@@ -638,10 +707,13 @@ public class MainActivity extends Activity implements SensorEventListener {
         }
         /** The PC for files from another app. Empty: do not send them. */
         @JavascriptInterface public void shareTo(String slot) { runOnUiThread(() -> { if (slot.isEmpty()) { shared.clear(); return; } MainActivity.this.show(slot); if (slot.equals(vault.slot)) sendWaiting(); }); }
+        @JavascriptInterface public void checkUpdate() { runOnUiThread(() -> MainActivity.this.checkUpdate(true)); }
+        @JavascriptInterface public void update() { runOnUiThread(MainActivity.this::update); }
         @JavascriptInterface public void set(String k, String v) {
             runOnUiThread(() -> {
                 SharedPreferences.Editor e = (k.equals("mode") ? vault.p : vault.g).edit();
                 switch (k) {
+                    case "updates": e.putBoolean(k, v.equals("true")); break;
                     case "guard": e.putBoolean(k, v.equals("true")); break;
                     case "dark": e.putBoolean(k, v.equals("true")); theme(v.equals("true")); break;
                     case "speed": case "gspeed": case "aspeed": case "tiltdeg": e.putInt(k, Integer.parseInt(v)); break;
@@ -649,6 +721,7 @@ public class MainActivity extends Activity implements SensorEventListener {
                     default: return;
                 }
                 e.commit();
+                if (k.equals("updates")) { Update.schedule(getApplicationContext()); tellUpdate(); MainActivity.this.checkUpdate(false); }
                 if (k.equals("mode")) {
                     if (link.wantsBluetooth() && !link.canBluetooth()) askBluetooth(null, false);
                     else { link.stop(); link.start(); }

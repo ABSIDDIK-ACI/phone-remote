@@ -37,6 +37,7 @@ type platform interface {
 	PadDriver() bool            // the driver for a real game controller is there
 	NewPad() (padDevice, error) // plugs in a controller
 	Open(query string) (string, error)
+	RunSetup(path string) error // installs a checked update; setup ends this program
 	Launch(target string) error // a checked website, file or folder
 	Lock() error
 	Power(action string) error
@@ -78,6 +79,9 @@ type config struct {
 	Devices []*device    `json:"devices"`
 	Relay   *relayConfig `json:"relay,omitempty"`
 	Theme   string       `json:"theme,omitempty"` // of the settings page: dark, light, or as Windows
+
+	NoUpdates bool   `json:"noUpdates,omitempty"` // do not look for new versions
+	Told      string `json:"told,omitempty"`      // the version last announced near the clock
 }
 
 type session struct {
@@ -121,6 +125,8 @@ type server struct {
 	pageSeen  time.Time       // the settings page asked for news; guarded by fmu
 	pageHas   map[string]bool // failed files it still holds
 	pageAgain map[string]bool // files it should send again
+
+	upd updater // guarded by mu
 
 	offer   offer // files picked in the right-click menu; guarded by mu
 	offerMu sync.Mutex

@@ -14,8 +14,6 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-const version = "1.11.0"
-
 var (
 	shell32           = windows.NewLazySystemDLL("shell32.dll")
 	gdi32             = windows.NewLazySystemDLL("gdi32.dll")
@@ -244,7 +242,7 @@ func runWindows(w *win, url string, show bool, offer func([]string)) {
 		case m == uint32(restarted) && h == nd.hwnd:
 			addIcon()
 			return 0
-		case m == wmTray && lp&0xFFFF == 0x0202:
+		case m == wmTray && (lp&0xFFFF == 0x0202 || lp&0xFFFF == 0x0405): // the icon or its message was clicked
 			openWindow(url)
 			return 0
 		case m == wmTray && lp&0xFFFF == 0x0205:
@@ -359,6 +357,8 @@ func main() {
 	go s.listen()
 	go s.relayLoop(s.relayCfg)
 	go w.listenBluetooth(s.serve)
+	os.RemoveAll(s.updateDir()) // the setup file of the last update
+	go s.updateLoop(time.Minute, 6*time.Hour)
 	url, err := s.startUI()
 	if err != nil {
 		fatal(err)

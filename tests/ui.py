@@ -4,7 +4,7 @@ H=os.path.dirname(os.path.dirname(os.path.abspath(__file__))); OUT='/tmp/shots';
 def ck(c,m):
     print('ok  ' if c else 'FAIL',m); c or bad.append(m)
 MOCK="""window.LOG=[];window.Phone=new Proxy({},{get:(t,k)=>(...a)=>{LOG.push([k,...a]);return true}});"""
-app=dict(paired=True,pc='Office PC',link='connected',via='Wi-Fi',why='',mode='auto',guard=True,speed=5,gspeed=5,lang='en-US',bt=True,hasUnlock=True,gyro=True,ver='1.11.0',slot='pc',pcs=[dict(slot='pc',name='Office PC')])
+app=dict(paired=True,pc='Office PC',link='connected',via='Wi-Fi',why='',mode='auto',guard=True,speed=5,gspeed=5,lang='en-US',bt=True,hasUnlock=True,gyro=True,ver='1.12.0',slot='pc',pcs=[dict(slot='pc',name='Office PC')])
 async def cmds(b):
     c=await b.new_context(viewport=dict(width=384,height=780),has_touch=True,is_mobile=True,device_scale_factor=2); p=await c.new_page(); errs=[]
     p.on('pageerror',lambda e:errs.append(str(e))); await p.add_init_script(MOCK); url='file://'+H+'/android/assets/index.html'; await p.goto(url)
@@ -40,6 +40,18 @@ async def cmds(b):
     for t in ('keys','voice'): await p.click(f'nav [data-p={t}]'); ck(await p.evaluate("()=>document.documentElement.scrollWidth<=innerWidth&&[...document.querySelectorAll('.pg.on button')].every(b=>b.scrollWidth<=b.clientWidth+1)"),'small phone fits with commands: '+t)
     await p.click('.pg.on .mine'); ck(await p.evaluate(fits),'small phone fits: list'); await p.click('#clist >> text=Quiet'); ck(await p.input_value('#csay')=='lock' and await p.is_visible('#cdel'),'opens for changing'); await p.fill('#cname','Silent'); await p.click('#cok'); await p.click('#clist >> text=Night'); await p.click('#cdel'); await p.click('#askyes'); l=await log(); sv=[i[2] for i in l if isinstance(i,list) and i[:2]==['set','cmds']]; ck([x['n'] for x in json.loads(sv[-1])]==['Start work','Silent'],'changed and removed')
     await p.click('#cclose'); ck(await p.is_hidden('#cmds'),'closes'); await on('app',{**app,'cmds':'broken'}); ck(await p.locator('#mybtns button').count()==0,'broken settings do no harm'); ck(not errs,'no page errors '+str(errs))
+async def update(b):
+    c=await b.new_context(viewport=dict(width=384,height=780),has_touch=True,is_mobile=True,device_scale_factor=2); p=await c.new_page(); errs=[]
+    p.on('pageerror',lambda e:errs.append(str(e))); await p.add_init_script(MOCK); await p.goto('file://'+H+'/android/assets/index.html')
+    on=lambda t,o:p.evaluate('([t,o])=>on(t,o)',[t,o]); log=lambda:p.evaluate("()=>{const l=LOG.map(x=>x[0]);LOG.length=0;return l}")
+    u=dict(v='',notes=[],state='',percent=0,err='',on=True,at=1798697985361); n={**u,'v':'1.13.0','notes':['Your own themes.','<b>Faster</b> sync.']}
+    await on('app',app); await on('pc',dict(t='st',locked=0,unlock=True,go=True)); await on('update',u); ck(await p.is_hidden('#upbar'),'no bar without a new version'); await p.click('#gear'); ck('newest' in await p.inner_text('#ver') and await p.inner_text('#upcheck')=='Check now','settings say it is the newest'); await log(); await p.click('#upcheck'); ck('checkUpdate' in await log(),'checks when asked')
+    await on('update',{**u,'err':'GitHub could not be reached. Check the internet and try again.'}); ck('GitHub' in await p.inner_text('#ver'),'says when it could not check'); await p.uncheck('#updates'); ck(await p.evaluate("()=>LOG.some(x=>x[1]==='updates'&&x[2]==='false')"),'can be switched off'); await p.click('#pclose')
+    await on('update',n); ck(await p.is_visible('#upbar') and '1.13.0' in await p.inner_text('#uptext'),'a new version is announced'); await p.wait_for_timeout(500); await p.screenshot(path=OUT+'/u_bar.png')
+    await p.set_viewport_size(dict(width=340,height=600)); ck(await p.evaluate("()=>document.documentElement.scrollWidth<=innerWidth&&[...document.querySelectorAll('#upbar button')].every(b=>b.getBoundingClientRect().right<=innerWidth&&b.scrollWidth<=b.clientWidth+1)"),'small phone fits: bar'); await p.set_viewport_size(dict(width=384,height=780))
+    await p.click('#upgo'); await p.wait_for_timeout(500); await p.screenshot(path=OUT+'/u_ask.png'); ck('<b>Faster</b>' in await p.inner_text('#askp'),'what is new is shown as plain text'); await log(); await p.click('#askyes'); ck('update' in await log(),'then updates')
+    await on('update',{**n,'state':'get','percent':42}); ck('42%' in await p.inner_text('#uptext') and await p.is_hidden('#upgo'),'shows progress'); await on('update',{**n,'err':'The download stopped. Check the internet and try again.'}); ck('stopped' in await p.inner_text('#uptext') and await p.is_visible('#upgo'),'can be tried again')
+    await p.click('#uplater'); ck(await p.is_hidden('#upbar'),'later hides it'); await on('update',{**n,'v':'1.14.0'}); ck(await p.is_visible('#upbar'),'the next version shows again'); ck(not errs,'no page errors '+str(errs))
 async def phone(b):
     c=await b.new_context(viewport=dict(width=384,height=780),has_touch=True,is_mobile=True,device_scale_factor=2); p=await c.new_page(); errs=[]
     p.on('pageerror',lambda e:errs.append(str(e))); await p.add_init_script(MOCK); await p.goto('file://'+H+'/android/assets/index.html')
@@ -164,9 +176,12 @@ async def pc(b):
         t0=await p.evaluate('document.documentElement.dataset.theme'); await p.set_checked('#dark',t0!='dark'); await p.wait_for_timeout(400); await p.goto('about:blank'); await p.goto(u); await p.wait_for_timeout(1300); ck(await p.evaluate('document.documentElement.dataset.theme')!=t0 and await p.is_checked('#dark')==(t0!='dark'),'PC theme is kept'); await p.screenshot(path=OUT+'/pc_dark.png',full_page=True); await p.uncheck('#dark'); await p.wait_for_timeout(400); await p.screenshot(path=OUT+'/pc_light.png',full_page=True); await p.click('#add'); await p.wait_for_timeout(500)
         ck('keyboard and mouse' in await p.inner_text('#gamet') and 'ViGEmBus' in await p.inner_text('#gamet'),'PC explains the game pad'); ck(await p.inner_text('#admb')=='Turn on' and await p.is_visible('#admw'),'administrator windows are off at first'); await p.click('#admb'); await p.wait_for_timeout(1300); ck(await p.inner_text('#admb')=='Turn off' and 'dims' in await p.inner_text('#admt'),'switch on'); await p.locator('#adm').screenshot(path=OUT+'/adm.png'); await p.click('#admb'); await p.wait_for_timeout(1300); ck(await p.inner_text('#admb')=='Turn on','switch off')
         await p.click('text=Set up unlock'); await p.wait_for_timeout(400); ck('Open the app on the phone' in await p.inner_text('#msg'),'PC explains when phone is away'); await p.click('text=Remove'); await p.click('text=Remove this phone?'); await p.wait_for_timeout(1300); ck('No phone has been added' in await p.inner_text('#list'),'PC removes phone'); ck(not errs,'no PC page errors '+str(errs))
+        base=dict(ver='1.12.0',auto=True,state='',percent=0,err='',next='',notes=[],checked=int(time.time()))
+        dr=lambda o:p.evaluate('u=>{busy=true;drawUpdate(u)}',{**base,**o}); await dr({}); ck('newest' in await p.inner_text('#updt') and await p.inner_text('#updb')=='Check now','PC says it is the newest'); await dr(dict(next='1.13.0',notes=['Faster <b>sync</b>.'])); await p.wait_for_timeout(600); await p.screenshot(path=OUT+'/u_pc.png'); ck(await p.inner_text('#updb')=='Update' and '<b>' in await p.inner_text('#updn') and (await p.locator('#upd').bounding_box())['y']<300,'PC shows the new version at the top'); await dr(dict(next='1.13.0',state='get',percent=30)); ck('30%' in await p.inner_text('#updt') and await p.is_disabled('#updb'),'PC shows progress'); await dr({}); await p.evaluate('()=>{busy=false}')
+        ck(await p.is_checked('#upda'),'PC looks for updates'); await p.uncheck('#upda'); await p.wait_for_timeout(1300); ck(not await p.is_checked('#upda'),'PC update check can be switched off')
         qr=await p.get_attribute('#qr','src'); import base64; open('/tmp/shots/qr.png','wb').write(base64.b64decode(qr.split(',')[1]))
     finally: d.kill()
-PARTS=dict(phone=phone,pc=pc,games=games,cmds=cmds)
+PARTS=dict(phone=phone,pc=pc,games=games,cmds=cmds,update=update)
 async def main():
     async with async_playwright() as pw:
         b=await pw.chromium.launch(executable_path=os.environ.get('CH')); await asyncio.gather(*[f(b) for n,f in PARTS.items() if os.environ.get("ONLY",n)==n]); await b.close()

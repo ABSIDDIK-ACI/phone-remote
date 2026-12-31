@@ -435,6 +435,28 @@ func (w *win) Open(q string) (string, error) {
 	return n, shellOpen(names[n], "")
 }
 
+// RunSetup installs quietly, the way it is installed now. Setup asks for administrator rights itself.
+func (w *win) RunSetup(path string) error {
+	unlock := "0"
+	if w.UnlockReady() {
+		unlock = "1"
+	}
+	return shellOpen(path, "/S /RELAUNCH /UNLOCK="+unlock)
+}
+
+// openLocked lets others read the file but not change, replace or delete it.
+func openLocked(p string) (*os.File, error) {
+	n, err := windows.UTF16PtrFromString(p)
+	if err != nil {
+		return nil, err
+	}
+	h, err := windows.CreateFile(n, windows.GENERIC_READ, windows.FILE_SHARE_READ, nil, windows.OPEN_EXISTING, 0, 0)
+	if err != nil {
+		return nil, err
+	}
+	return os.NewFile(uintptr(h), p), nil
+}
+
 func (w *win) Launch(t string) error {
 	if !strings.Contains(t[:min(len(t), 8)], "://") {
 		if _, err := os.Stat(t); err != nil {

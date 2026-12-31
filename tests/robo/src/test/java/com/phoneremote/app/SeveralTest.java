@@ -7,6 +7,7 @@ import java.io.*; import java.util.*; import java.util.concurrent.*; import org.
 /** Two running PC programs and one phone. The first pairing is stored the way version 1.6 did it. */
 @RunWith(RobolectricTestRunner.class) @GraphicsMode(GraphicsMode.Mode.NATIVE) @Config(sdk = 33)
 public class SeveralTest {
+  @org.junit.Before public void noUpdates() { Update.base = "http://127.0.0.1:1/"; }
   static final String[] URL = {System.getenv("PR_A"), System.getenv("PR_B")}; static final int[] PORT = {47931, 47932};
   static JSONObject api(int i, String p) throws Exception { java.net.HttpURLConnection h = (java.net.HttpURLConnection) new java.net.URL(URL[i].split("/#")[0] + "/api/" + p).openConnection(java.net.Proxy.NO_PROXY); h.setRequestMethod("POST"); h.setRequestProperty("X-Token", URL[i].split("#")[1]); return new JSONObject(new String(h.getInputStream().readAllBytes(), "UTF-8")); }
   static String pair(Context c, int i) throws Exception { return new Link(c, new WidgetTest.V(c), new Link.Listener() { public void onLink(String a, String b, String d) { } public void onMessage(JSONObject m) { } }).pair(new ArrayList<>(Collections.singletonList("127.0.0.1")), PORT[i], "", api(i, "pair").getString("code").replace("-", "")); }

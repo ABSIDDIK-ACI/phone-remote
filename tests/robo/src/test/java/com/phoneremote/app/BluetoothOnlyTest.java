@@ -10,6 +10,7 @@ import org.robolectric.*; import org.robolectric.annotation.Config; import org.r
 /** Wi-Fi never reaches the PC here. Bluetooth is a simulated socket wired to the running PC program. */
 @RunWith(RobolectricTestRunner.class) @Config(sdk = 33, shadows = {BluetoothOnlyTest.Sock.class, BluetoothOnlyTest.Dev.class})
 public class BluetoothOnlyTest {
+  @org.junit.Before public void noUpdates() { Update.base = "http://127.0.0.1:1/"; }
   static final String MAC = "AA:BB:CC:DD:EE:01";
   static final List<String> asked = Collections.synchronizedList(new ArrayList<>());
   @Implements(BluetoothSocket.class) public static class Sock extends ShadowBluetoothSocket {

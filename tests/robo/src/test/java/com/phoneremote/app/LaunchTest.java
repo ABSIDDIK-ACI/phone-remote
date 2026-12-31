@@ -12,6 +12,7 @@ import org.robolectric.annotation.Config;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = {28, 33, 35})
 public class LaunchTest {
+  @org.junit.Before public void noUpdates() { Update.base = "http://127.0.0.1:1/"; }
   @org.junit.Before public void storage() { org.robolectric.shadows.ShadowEnvironment.addExternalDir("card"); }
   @Test public void opensAsksPermissionsAndSettings() throws Exception {
     org.robolectric.android.controller.ActivityController<MainActivity> c = Robolectric.buildActivity(MainActivity.class).setup();

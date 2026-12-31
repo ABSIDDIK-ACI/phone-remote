@@ -7,6 +7,7 @@ export PR_CODE=$(curl -s --noproxy 127.0.0.1 -X POST -H "X-Token: ${U#*#}" ${U%/
 # One code at a time is valid on the PC, so the two tests that pair run as separate parts.
 M="${MVN:-mvn} -o -B test"
 [ -n "$ONLY" ] && [ "$ONLY" != launch ] || timeout 90 $M -Dtest='LaunchTest,BluetoothOnlyTest' > /tmp/mvn.log 2>&1
+[ -n "$ONLY" ] && [ "$ONLY" != update ] || timeout 90 $M -Dtest=UpdateTest >> /tmp/mvn.log 2>&1
 export PR_CODE4=$(curl -s --noproxy 127.0.0.1 -X POST -H "X-Token: ${U#*#}" ${U%/#*}/api/pair | python3 -c 'import json,sys;print(json.load(sys.stdin)["code"].replace("-",""))')
 [ -n "$ONLY" ] && [ "$ONLY" != files ] || timeout 90 $M -Dtest=FilesTest >> /tmp/mvn.log 2>&1
 export PR_URL=$U PR_CODE2=$(curl -s --noproxy 127.0.0.1 -X POST -H "X-Token: ${U#*#}" ${U%/#*}/api/pair | python3 -c 'import json,sys;print(json.load(sys.stdin)["code"].replace("-",""))')

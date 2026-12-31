@@ -6,7 +6,7 @@ Unicode true
 !include x64.nsh
 !include WinVer.nsh
 !include FileFunc.nsh
-!define VER "1.11.0"
+!define VER "1.12.0"
 !ifndef HELPER
   !define HELPER "$EXEPATH" ; tests use a missing file to act out a declined prompt
 !endif
@@ -29,6 +29,7 @@ RequestExecutionLevel user
 SetCompressor /SOLID lzma
 Var Mode      ; me | all
 Var Role      ; system in the elevated run
+Var Again     ; 1 when the app updates itself and has to open again
 Var Unlock    ; 1 | 0
 Var App       ; full path of PhoneRemote.exe
 Var RadioMe
@@ -45,7 +46,7 @@ Page custom ChoicePage ChoiceLeave
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE English
-VIProductVersion 1.11.0.0
+VIProductVersion 1.12.0.0
 VIAddVersionKey ProductName "Phone Remote"
 VIAddVersionKey FileDescription "Phone Remote setup"
 VIAddVersionKey FileVersion "${VER}"
@@ -53,6 +54,17 @@ VIAddVersionKey LegalCopyright ""
 
 Function OpenApp
   Exec '"$WINDIR\explorer.exe" "$App"'
+FunctionEnd
+
+Function .onInstSuccess
+  ${If} $Again == 1
+    Call OpenApp
+  ${EndIf}
+FunctionEnd
+Function .onInstFailed
+  ${If} $Again == 1 ; still the old version
+    Call OpenApp
+  ${EndIf}
 FunctionEnd
 
 Function ChoicePage
@@ -181,6 +193,11 @@ Function .onInit
   ${GetOptions} $R0 "/UNLOCK=" $0
   ${IfNot} ${Errors}
     StrCpy $Unlock $0
+  ${EndIf}
+  ClearErrors
+  ${GetOptions} $R0 "/RELAUNCH" $0
+  ${IfNot} ${Errors}
+    StrCpy $Again 1
   ${EndIf}
   ${GetOptions} $R0 "/APP=" $App
   ${GetOptions} $R0 "/ROLE=" $Role
@@ -352,6 +369,8 @@ Section Uninstall
   Delete "$LOCALAPPDATA\PhoneRemote\config.json"
   Delete "$LOCALAPPDATA\PhoneRemote\log.txt"
   Delete "$LOCALAPPDATA\PhoneRemote\log.txt.old"
+  Delete "$LOCALAPPDATA\PhoneRemote\update\PhoneRemoteSetup.exe"
+  RMDir "$LOCALAPPDATA\PhoneRemote\update"
   RMDir "$LOCALAPPDATA\PhoneRemote"
   done:
 SectionEnd

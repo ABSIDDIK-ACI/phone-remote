@@ -7,6 +7,7 @@ import java.util.*; import org.json.JSONObject; import org.junit.Test; import or
 /** Taps the widget against the running PC program over simulated Bluetooth. Fingerprint hardware cannot be simulated here. */
 @RunWith(RobolectricTestRunner.class) @GraphicsMode(GraphicsMode.Mode.NATIVE) @Config(sdk = 33, shadows = {BluetoothOnlyTest.Sock.class, BluetoothOnlyTest.Dev.class})
 public class WidgetTest {
+  @org.junit.Before public void noUpdates() { Update.base = "http://127.0.0.1:1/"; }
   static byte[] key, pass; static boolean fingerAsked;
   static Map<String, byte[]> keys = new HashMap<>(); static class V extends Vault { final Context x; V(Context c) { this(c, null); } V(Context c, String s) { super(c, s); x = c; } @Override Vault at(String s) { return new V(x, s); }
     @Override void saveLinkKey(byte[] b) { key = b; keys.put(slot, b); p.edit().putString("key", "x").commit(); } @Override byte[] linkKey() { return keys.get(slot); }

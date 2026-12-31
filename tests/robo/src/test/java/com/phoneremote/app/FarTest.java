@@ -7,6 +7,7 @@ import java.util.*; import java.util.concurrent.*; import org.json.JSONObject; i
 /** All three ways of connecting: the running PC program, the real relay, and simulated Bluetooth. Wi-Fi is refused on port 1. */
 @RunWith(RobolectricTestRunner.class) @GraphicsMode(GraphicsMode.Mode.NATIVE) @Config(sdk = 33, shadows = {BluetoothOnlyTest.Dev.class, FarTest.Slow.class})
 public class FarTest {
+  @org.junit.Before public void noUpdates() { Update.base = "http://127.0.0.1:1/"; }
   static volatile boolean hang;
   /** A Bluetooth search that takes 20 seconds, like a PC that is out of reach. */
   @Implements(BluetoothSocket.class) public static class Slow extends BluetoothOnlyTest.Sock {

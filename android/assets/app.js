@@ -17,6 +17,7 @@ function on(type, o) {
   else if (type === 'toast') { toast(o.s); unlocking = false; lock(); }
   else if (type === 'unlocking') { unlocking = true; lock(); }
   else if (type === 'unlockEnd') { unlocking = false; lock(); }
+  else if (type === 'update') { U = o; version(); }
   else if (type === 'moves') { F = o; files(); }
   else if (type === 'answer') { const f = waits.get(o.id); waits.delete(o.id); if (f) f(o); }
   else if (type === 'files') { $('prefs').hidden = true; go('files'); seg('share'); }
@@ -41,7 +42,7 @@ function app() {
   $('btbar').hidden = up || !BT[A.why]; $('bttext').textContent = BT[A.why] || ''; $('btgo').textContent = A.why === 'btoff' ? 'Turn on' : A.why === 'btperm' ? 'Allow' : 'Use Bluetooth';
   $('mode').value = A.mode; $('guard').checked = A.guard; $('dark').checked = A.dark !== false; theme(A.dark !== false); $('speed').value = A.speed; $('gspeed').value = A.gspeed;
   $('bthelp').textContent = A.bt ? 'Automatic uses whichever of Wi-Fi and Bluetooth can reach the PC first.' : 'The PC has not reported Bluetooth yet. Turn it on there, then scan a new code or connect once.';
-  $('ver').textContent = A.ver ? 'Phone Remote ' + A.ver : '';
+  version();
   $('nethelp').textContent = A.net ? 'Internet is ready. Automatic uses it when the PC is not nearby. Unlocking from far away always asks for your fingerprint.' : 'To reach the PC from anywhere, turn on Internet in Phone Remote on the PC, then connect once nearby.';
   $('air').hidden = !A.gyro; if (!A.gyro) { $('aimt').textContent = 'Drag to point'; $('aims').textContent = 'This phone has no gyroscope'; }
   Q('[data-lang]').forEach(b => b.classList.toggle('sel', b.dataset.lang === A.lang)); examples(); lock(); files(); drawPCs(); commands();
@@ -144,7 +145,7 @@ $('aim').onpointermove = e => { if (!aiming || A.gyro) return; ax += (e.clientX 
 $('aim').onpointerup = $('aim').onpointercancel = () => aim(false); document.addEventListener('visibilitychange', () => { if (document.hidden) { aim(false); setAir(false); } });
 
 // ---- power ----
-let yes; const ask = (t, p, b, f) => { $('askt').textContent = t; $('askp').textContent = p; $('askyes').textContent = b; yes = f; $('ask').hidden = false; };
+let yes; const ask = (t, p, b, f, good) => { $('askyes').classList.toggle('good', !!good); $('askt').textContent = t; $('askp').textContent = p; $('askyes').textContent = b; yes = f; $('ask').hidden = false; };
 $('askno').onclick = () => $('ask').hidden = true; $('askyes').onclick = () => { $('ask').hidden = true; yes(); };
 let powT; function power(a) {
   if (a === 'lock') return send({ t: 'lock' });

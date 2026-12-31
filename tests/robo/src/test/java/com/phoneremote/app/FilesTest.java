@@ -7,6 +7,7 @@ import java.io.*; import java.util.*; import java.util.concurrent.*; import org.
 /** The real app screen, share menu and background job against the running PC program over a local network link. */
 @RunWith(RobolectricTestRunner.class) @Config(sdk = 33)
 public class FilesTest {
+  @org.junit.Before public void noUpdates() { Update.base = "http://127.0.0.1:1/"; }
   public static class M extends MainActivity { @Override Vault vault(String s) { return new WidgetTest.V(this, s); } }
   public static class J extends SyncJob { @Override Vault vault(String s) { return new WidgetTest.V(this, s); } }
   static final File PC = new File("/tmp/drf/pc"), SAVE = new File("/tmp/drf/save");
@@ -34,14 +35,14 @@ public class FilesTest {
     // sync
     File store = Environment.getExternalStorageDirectory(), L = new File(store, "DCIM/Camera"), R = new File(PC, "Photos"); R.mkdirs(); write(new File(L, "p1.jpg"), "p1"); write(new File(R, "r1.jpg"), "r1");
     LaunchTest.call(b, "addSync", 6, L.getPath(), R.getPath(), "both"); until("first sync", () -> read(new File(R, "p1.jpg")).equals("p1") && read(new File(L, "r1.jpg")).equals("r1") && !f.busy());
-    JobInfo ji = c.getSystemService(JobScheduler.class).getAllPendingJobs().get(0); assertTrue(ji.isPeriodic() && ji.isPersisted() && ji.getIntervalMillis() == 15 * 60000); assertEquals(SyncJob.class.getName(), ji.getService().getClassName());
+    JobInfo ji = c.getSystemService(JobScheduler.class).getAllPendingJobs().stream().filter(x -> x.getId() != 2).findFirst().get(); assertTrue(ji.isPeriodic() && ji.isPersisted() && ji.getIntervalMillis() == 15 * 60000); assertEquals(SyncJob.class.getName(), ji.getService().getClassName());
     // leaving the app in the middle of a copy keeps the link until it is done
     PipedOutputStream po = new PipedOutputStream(); PipedInputStream pi = new PipedInputStream(po); f.files.put(() -> pi, "slow.txt", -1, 0, null, false); po.write("ab".getBytes()); until("copying", () -> f.busy()); until("service", () -> TransferService.on); a.pause().stop(); Thread.sleep(300); shadowOf(Looper.getMainLooper()).idle(); assertTrue(((Link) get(a.get(), "link")).running());
     po.write("cd".getBytes()); po.close(); until("finished in the background", () -> read(new File(SAVE, "slow.txt")).equals("abcd")); until("then the link ends", () -> !((Link) get(a.get(), "link")).running() && !TransferService.on);
     // the background job, with the app closed
     write(new File(R, "r2.jpg"), "r2"); J j = Robolectric.buildService(J.class).create().get(); assertTrue(j.onStartJob(null)); until("job syncs", () -> read(new File(L, "r2.jpg")).equals("r2")); until("job ends the link", () -> !Link.active("pc"));
     // the list and removal
-    a.start().resume(); until("connected again", () -> f.files.ready()); assertEquals(1, f.syncs().length()); assertTrue(f.syncs().getJSONObject(0).toString(), f.syncs().getJSONObject(0).has("last")); LaunchTest.call(b, "removeSync", 7, f.syncs().getJSONObject(0).getString("id")); until("removed", () -> f.syncs().length() == 0); assertTrue(new File(L, "p1.jpg").exists() && new File(R, "p1.jpg").exists()); assertEquals(0, c.getSystemService(JobScheduler.class).getAllPendingJobs().size());
+    a.start().resume(); until("connected again", () -> f.files.ready()); assertEquals(1, f.syncs().length()); assertTrue(f.syncs().getJSONObject(0).toString(), f.syncs().getJSONObject(0).has("last")); LaunchTest.call(b, "removeSync", 7, f.syncs().getJSONObject(0).getString("id")); until("removed", () -> f.syncs().length() == 0); assertTrue(new File(L, "p1.jpg").exists() && new File(R, "p1.jpg").exists()); assertEquals(0, c.getSystemService(JobScheduler.class).getAllPendingJobs().stream().filter(x -> x.getId() != 2).count());
     a.pause().stop().destroy();
   }
   static Object get(Object o, String n) throws Exception { java.lang.reflect.Field f = MainActivity.class.getDeclaredField(n); f.setAccessible(true); return f.get(o); }

@@ -63,3 +63,14 @@ Button layout (1.10): the end of `android/assets/game.js`. Only changes are stor
 `android/assets/cmds.js` keeps the user's own commands as JSON in the phone's shared settings (`cmds`), so they work with every paired PC. A command has a name, phrases, a button switch and up to 20 steps: open an app, a website, a file or folder, press keys, type text, wait, or lock and power (last step only, still asks first). Own phrases are checked before the built-in ones in `voice.js`, so the same phrase replaces a built-in command. Starting another command stops the one that is running.
 
 The PC message `go` opens a website or a full path on a drive letter. `target` in `server.go` refuses everything else: network paths, other address types and anything with arguments. It is refused while the PC is locked. The PC says `go: true` in its state, and the phone asks for an update when it is missing.
+
+## Updates (1.12, PC and phone)
+
+Both programs read `update.json` from the latest public release on GitHub (`updateBase` in `pc/update.go`, `base` in `Update.java`). It holds the version, what is new, and the size and SHA-256 of both files, and is signed with ECDSA P-256. The private key `release/update.key` is never published. A release that is unsigned, changed or not newer is ignored, and a file that does not match is deleted. The PC looks a minute after it starts and every 6 hours, the phone when it opens and twice a day. Nothing is installed until the user chooses Update.
+
+- PC: downloads the setup file, keeps it locked against changes, runs it with `/S /RELAUNCH`, which keeps the way it is installed. Windows asks for permission.
+- Phone: hands the file to Android's PackageInstaller, which asks the user and accepts only the same signing key.
+
+For each release: raise the versions, build, run `release/make.sh 1.13.0 "What is new."`, and publish **three** files: `PhoneRemoteSetup.exe`, `PhoneRemote.apk` and `update.json`. The tag has to be `v` and the version. A fork needs its own key and address.
+
+`tests/update.sh` updates a real installation under Wine from a local stand-in for GitHub.
