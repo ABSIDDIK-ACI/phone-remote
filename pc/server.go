@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"image"
 	"io"
 	"log"
 	"net"
@@ -14,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -52,12 +54,19 @@ type platform interface {
 	Protect(b []byte) ([]byte, error)
 	Unprotect(b []byte) ([]byte, error)
 	BluetoothAddr() string
-	Places() []fentry     // where browsing starts
-	Notify(text string)   // a short message near the clock
-	OpenPage()            // shows the settings page
-	SaveDir() string      // where files from the phone go
-	AdminWindows() string // control of administrator windows: missing, off, starting, on
+	Places() []fentry            // where browsing starts
+	Notify(text string)          // a short message near the clock
+	Monitors() []image.Rectangle // every screen, in pixels
+	Cursor() image.Point
+	Place(x, y int)                      // moves the pointer to a pixel
+	RawKey(vk, scan int, ext, down bool) // one key, as another PC's keyboard sent it
+	Watch(on bool)                       // follow this PC's own mouse and keyboard
+	OpenPage()                           // shows the settings page
+	SaveDir() string                     // where files from the phone go
+	AdminWindows() string                // control of administrator windows: missing, off, starting, on
 	SetAdminWindows(on bool) error
+	LockInput() string // the phone's mouse on the lock screen: missing, off, on
+	SetLockInput(on bool) error
 	Discoverable(d time.Duration) // lets a phone find this PC over Bluetooth for a while
 }
 
@@ -72,6 +81,10 @@ type device struct {
 	Sync    []string  `json:"sync,omitempty"`   // folders this phone may sync, also while the PC is locked
 	BT      string    `json:"bt,omitempty"`     // the phone's Bluetooth address, seen when it connected
 	Away    bool      `json:"away,omitempty"`   // lock the PC when this phone leaves
+	PC      bool      `json:"pc,omitempty"`     // a PC that may control this one
+	Link    *link     `json:"link,omitempty"`   // a PC that this one controls
+	trouble string    // why a link is down; these two are guarded by server.mu
+	nextTry time.Time
 	away    awayState
 	owner   string // Windows user, only in the sign-in service
 	session *session
@@ -104,6 +117,14 @@ type session struct {
 	notes    bool
 	noted    int64
 	noteFrom time.Time
+
+	guest *guest // set when the other side is a PC that controls this one
+
+	// The rest is for a PC that this one controls. Guarded by server.mu, apart from told.
+	locked, old bool   // locked now; a version without this
+	clip        string // the text both have
+	screen      *screenFeed
+	told        atomic.Bool
 
 	canFiles, canBrowse bool // told by the phone; guarded by server.mu
 }
@@ -143,10 +164,13 @@ type server struct {
 
 	offer   offer // files picked in the right-click menu; guarded by mu
 	offerMu sync.Mutex
+
+	cross crossing
 }
 
 func newServer(p platform, dir string, port int) (*server, error) {
 	s := &server{p: p, path: filepath.Join(dir, "config.json"), port: port, handling: make(chan struct{}, 8)}
+	s.cross.init(s)
 	s.name, _ = os.Hostname()
 	b, err := os.ReadFile(s.path)
 	if err == nil {
@@ -165,6 +189,7 @@ func newServer(p platform, dir string, port int) (*server, error) {
 	go s.watchLock()
 	go s.watchAway()
 	go s.watchNotes()
+	go s.cross.tend()
 	return s, nil
 }
 
@@ -221,7 +246,7 @@ func (s *server) lookup(via string, mode byte, id [16]byte) []byte {
 		s.codeBad++ // refunded by ending the code when pairing succeeds
 		return pairKey(s.code)
 	}
-	if d := s.find(hex.EncodeToString(id[:])); mode == modeDevice && d != nil {
+	if d := s.find(hex.EncodeToString(id[:])); mode == modeDevice && d != nil && d.Link == nil && !(d.PC && via != "Wi-Fi") { // a PC that this one controls never gets in with that key
 		k, err := s.p.Unprotect(d.Key)
 		if err != nil {
 			log.Println("device key:", err)
@@ -276,6 +301,10 @@ func (s *server) serve(rw io.ReadWriteCloser, via string) {
 	defer ses.files.close()
 	ses.pad = &pad{p: s.p}
 	defer ses.pad.close()
+	if d.PC {
+		ses.guest = &guest{s: s, keys: map[int][3]int{}, buttons: map[string]bool{}}
+		defer ses.guest.leave()
+	}
 	if d.session != nil {
 		d.session.c.rw.Close()
 	}
@@ -323,7 +352,7 @@ func (s *server) serve(rw io.ReadWriteCloser, via string) {
 			ses.files.handle(x)
 			continue
 		}
-		if m.T == "rest" && !resting && s.owners == nil {
+		if m.T == "rest" && !resting && s.owners == nil && ses.guest == nil {
 			resting = true
 			s.mu.Lock()
 			ses.rest = true
@@ -365,7 +394,7 @@ func (s *server) pair(c *secureConn) {
 		return
 	}
 	s.code = ""
-	d := &device{ID: hex.EncodeToString(randBytes(16)), Name: name, Key: pk, Added: time.Now(), Seen: time.Now()}
+	d := &device{ID: hex.EncodeToString(randBytes(16)), Name: name, PC: m.K == "pc", Key: pk, Added: time.Now(), Seen: time.Now()}
 	s.cfg.Devices = append(s.cfg.Devices, d)
 	s.paired = name
 	err = s.save()
@@ -383,12 +412,12 @@ type msg struct {
 	T string   `json:"t"`
 	X int      `json:"x"`
 	Y int      `json:"y"`
-	B string   `json:"b"`
-	S string   `json:"s"`
-	K string   `json:"k"`
-	M []string `json:"m"`
+	B string   `json:"b,omitempty"`
+	S string   `json:"s,omitempty"`
+	K string   `json:"k,omitempty"`
+	M []string `json:"m,omitempty"`
 	O bool     `json:"ok"`
-	V []int    `json:"v"`
+	V []int    `json:"v,omitempty"`
 }
 
 // target checks a website, or a file or folder on one of this PC's drives. Network paths are refused,
@@ -414,7 +443,23 @@ func (s *server) handle(ses *session, m *msg) {
 			ses.c.send(map[string]any{"t": "note", "s": what})
 		}
 	}
+	if !s.mayTouch(ses, m) {
+		return
+	}
+	if s.fromDesk(ses, m) {
+		return
+	}
 	switch m.T {
+	case "mv", "cl", "dn", "up", "sc", "tx", "ky":
+		if s.owners == nil && ses.guest == nil && s.cross.phone(m) {
+			return
+		}
+	}
+	switch m.T {
+	case "hop": // the phone takes the mouse to another PC of this desk
+		if s.owners == nil && ses.guest == nil {
+			reply("", s.cross.hop(m.S))
+		}
 	case "mv":
 		s.p.Move(clamp(m.X, 4000), clamp(m.Y, 4000))
 	case "cl":
@@ -493,12 +538,35 @@ func (s *server) handle(ses *session, m *msg) {
 	}
 }
 
+// mayTouch keeps the lock screen to phones nearby: another PC, or a phone far away, can do nothing there.
+func (s *server) mayTouch(ses *session, m *msg) bool {
+	switch m.T {
+	case "mv", "cl", "dn", "up", "sc", "tx", "ky", "kd", "gp":
+	default:
+		return true
+	}
+	if ses.guest == nil && ses.via != viaInternet || s.owners != nil || s.p.Locked() != 1 {
+		return true
+	}
+	if ses.guest == nil && (m.T == "cl" || m.T == "tx" || m.T == "ky") {
+		ses.c.send(map[string]any{"t": "err", "s": "The PC is locked. From far away, tap Unlock and use your fingerprint."})
+	}
+	return false
+}
+
 func (s *server) sendState(ses *session) {
 	s.mu.Lock()
 	en := len(ses.d.Sealed) > 0
 	relay := s.relayOf(ses.d)
+	if ses.d.PC {
+		relay = nil
+	}
 	s.mu.Unlock()
-	ses.c.send(map[string]any{"t": "st", "locked": s.p.Locked(), "unlock": en, "ready": s.p.UnlockReady(), "pc": s.name, "via": ses.via, "bt": s.p.BluetoothAddr(), "ips": localIPs(), "relay": relay, "go": s.owners == nil, "desk": s.owners == nil, "notes": s.owners == nil, "screen": s.owners == nil && ses.via != viaInternet, "macs": macs(), "peek": s.owners == nil && ses.via != viaInternet, "pad": map[bool]string{true: "x", false: "k"}[s.p.PadDriver()], "files": s.owners == nil && ses.via != viaInternet})
+	pcs, at := s.deskList()
+	if ses.d.PC {
+		pcs, at = nil, ""
+	}
+	ses.c.send(map[string]any{"t": "st", "locked": s.p.Locked(), "unlock": en, "ready": s.p.UnlockReady(), "pc": s.name, "via": ses.via, "bt": s.p.BluetoothAddr(), "ips": localIPs(), "relay": relay, "go": s.owners == nil, "desk2": s.owners == nil, "lockin": s.owners == nil && ses.via != viaInternet && s.p.LockInput() == "on", "pcs": pcs, "at": at, "desk": s.owners == nil, "notes": s.owners == nil, "screen": s.owners == nil && ses.via != viaInternet, "macs": macs(), "peek": s.owners == nil && ses.via != viaInternet, "pad": map[bool]string{true: "x", false: "k"}[s.p.PadDriver()], "files": s.owners == nil && ses.via != viaInternet})
 }
 
 func (s *server) watchLock() {
@@ -517,7 +585,7 @@ func (s *server) broadcast() {
 	s.mu.Lock()
 	var all []*session
 	for _, d := range s.cfg.Devices {
-		if d.session != nil {
+		if d.session != nil && d.Link == nil {
 			all = append(all, d.session)
 		}
 	}
@@ -644,6 +712,9 @@ func (s *server) setupUnlock(id string) error {
 	if ses == nil {
 		return errors.New("Open the app on the phone and wait until it shows Connected, then try again.")
 	}
+	if d.PC || d.Link != nil {
+		return errors.New("Only a phone can unlock this PC.")
+	}
 	if !s.p.UnlockReady() {
 		return errors.New("The sign-in screen part is not installed. Run the installer again and keep \"Fingerprint unlock\" ticked.")
 	}
@@ -707,6 +778,7 @@ func (s *server) remove(id string) error {
 			if d.session != nil {
 				d.session.c.rw.Close()
 			}
+			s.sortDesk()
 			return s.save()
 		}
 	}
@@ -799,7 +871,11 @@ func (s *server) discovery(u *net.UDPConn) {
 			time.Sleep(time.Second)
 			continue
 		}
-		if q := string(b[:n]); strings.HasPrefix(q, "PRMQ1") && s.knowsPC(q[5:]) {
+		q := string(b[:n])
+		if strings.HasPrefix(q, "PRMQ2") && s.showsCode(q[5:]) {
+			u.WriteToUDP([]byte("PRMR2"+q[5:]), a)
+		}
+		if strings.HasPrefix(q, "PRMQ1") && s.knowsPC(q[5:]) {
 			u.WriteToUDP([]byte("PRMR1"+q[5:]), a)
 		}
 	}

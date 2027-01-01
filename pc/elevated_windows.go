@@ -48,8 +48,10 @@ func inputPipe(session uint32) string {
 	return `\\.\pipe\PhoneRemoteInput-` + itoa(int(session))
 }
 
-func inputAllowed(sid string) bool {
-	k, err := registry.OpenKey(registry.LOCAL_MACHINE, inputKey, registry.QUERY_VALUE|registry.WOW64_64KEY)
+func inputAllowed(sid string) bool { return allowed(inputKey, sid) }
+
+func allowed(key, sid string) bool {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, key, registry.QUERY_VALUE|registry.WOW64_64KEY)
 	if err != nil {
 		return false
 	}
@@ -59,12 +61,14 @@ func inputAllowed(sid string) bool {
 }
 
 // setInputAllowed is what the copy started with administrator rights does.
-func setInputAllowed(sid string, on bool) error {
+func setInputAllowed(sid string, on bool) error { return setAllowed(inputKey, sid, on) }
+
+func setAllowed(key, sid string, on bool) error {
 	u, err := windows.StringToSid(sid)
 	if err != nil {
 		return err
 	}
-	k, _, err := registry.CreateKey(registry.LOCAL_MACHINE, inputKey, registry.SET_VALUE|registry.WOW64_64KEY)
+	k, _, err := registry.CreateKey(registry.LOCAL_MACHINE, key, registry.SET_VALUE|registry.WOW64_64KEY)
 	if err != nil {
 		return err
 	}
@@ -154,15 +158,7 @@ func (e *elevatedInput) loop() {
 		last = ""
 		log.Println("administrator windows: ready")
 		e.set(c)
-		go func() { // the helper never writes: this ends when it is gone
-			io.Copy(io.Discard, c)
-			e.mu.Lock()
-			if e.c == c {
-				e.c = nil
-			}
-			e.mu.Unlock()
-			c.Close()
-		}()
+		go e.tillGone(c)
 	}
 }
 
@@ -247,9 +243,12 @@ type shellExecInfo struct {
 }
 
 // SetAdminWindows lets Windows ask for an administrator, who makes the change.
-func (w *win) SetAdminWindows(on bool) error {
+func (w *win) SetAdminWindows(on bool) error { return askAdmin(inputKey, "--admin-windows", on) }
+
+// askAdmin starts a copy with administrator rights that changes one of the settings.
+func askAdmin(key, arg string, on bool) error {
 	sid := mySID()
-	if inputAllowed(sid) == on {
+	if allowed(key, sid) == on {
 		return nil
 	}
 	word := "off"
@@ -261,7 +260,7 @@ func (w *win) SetAdminWindows(on bool) error {
 	if err != nil {
 		return err
 	}
-	args, _ := windows.UTF16PtrFromString("--admin-windows " + word + " " + sid)
+	args, _ := windows.UTF16PtrFromString(arg + " " + word + " " + sid)
 	x := shellExecInfo{mask: 0x40 | 0x100, verb: verb, file: file, args: args}
 	x.size = uint32(unsafe.Sizeof(x))
 	if r, _, e := pShellExec.Call(uintptr(unsafe.Pointer(&x))); r == 0 {
@@ -274,10 +273,10 @@ func (w *win) SetAdminWindows(on bool) error {
 		windows.WaitForSingleObject(x.process, 30000)
 		windows.CloseHandle(x.process)
 	}
-	if inputAllowed(sid) != on {
+	if allowed(key, sid) != on {
 		return errors.New("Windows did not save the change.")
 	}
-	log.Println("administrator windows turned", word)
+	log.Println(arg, "turned", word)
 	return nil
 }
 
@@ -306,7 +305,7 @@ func serveInput(pipe, exe string) error {
 		go func() {
 			defer c.Close()
 			if sameProgram(c, exe) {
-				passInput(c)
+				passInput(c, nil)
 			}
 		}()
 	}
@@ -337,11 +336,12 @@ func sameProgram(c net.Conn, exe string) bool {
 	return err == nil && bytes.Equal(mine, theirs)
 }
 
-func passInput(r io.Reader) {
+// passInput asks ok before every step, if there is one.
+func passInput(r io.Reader, ok func() bool) {
 	held := uint32(0) // mouse buttons that are down
 	defer func() {
 		for _, f := range []uint32{2, 8, 0x20} {
-			if held&f != 0 {
+			if held&f != 0 && (ok == nil || ok()) {
 				sendNow(unsafe.Pointer(&mouseInput{flags: f * 2}), 1)
 			}
 		}
@@ -368,6 +368,9 @@ func passInput(r io.Reader) {
 			if m.typ == 0 {
 				held = (held | m.flags&0x2A) &^ (m.flags & 0x54 >> 1)
 			}
+		}
+		if ok != nil && !ok() {
+			return
 		}
 		sendNow(unsafe.Pointer(&b[0]), n)
 	}
@@ -445,14 +448,8 @@ func (h *inputHelpers) end() {
 
 func (h *inputHelpers) start(user windows.Token, session uint32, sid string) error {
 	if h.job == 0 {
-		j, err := windows.CreateJobObject(nil, nil)
+		j, err := killJob()
 		if err != nil {
-			return err
-		}
-		var i windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
-		i.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
-		if _, err := windows.SetInformationJobObject(j, windows.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&i)), uint32(unsafe.Sizeof(i))); err != nil {
-			windows.CloseHandle(j)
 			return err
 		}
 		h.job = j

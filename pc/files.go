@@ -135,6 +135,10 @@ func (f *fileSide) handle(m fmsg) {
 	f.mu.Lock()
 	x, call := f.moves[m.I], f.calls[m.I]
 	f.mu.Unlock()
+	if isPC(f.ses.d) && (m.Op == "pair" || m.Op == "unpair" || m.Op == "tree" || m.Rel) {
+		f.send(fmsg{I: m.I, Op: "err", Err: "Folders are synced only with phones."})
+		return
+	}
 	switch m.Op {
 	case "ls":
 		if call != nil {
@@ -213,6 +217,8 @@ func (f *fileSide) handle(m fmsg) {
 		}
 	}
 }
+
+func isPC(d *device) bool { return d.PC || d.Link != nil }
 
 func (f *fileSide) data(b []byte) {
 	if len(b) < 5 {
@@ -855,6 +861,9 @@ func (s *server) side(id string) (*fileSide, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	d := s.find(id)
+	if d != nil && d.session == nil && isPC(d) {
+		return nil, errors.New(d.Name + " is not connected. Open Phone Remote there.")
+	}
 	if d == nil || d.session == nil {
 		return nil, errors.New("Open the app on the phone and wait until it shows Connected.")
 	}
@@ -862,7 +871,7 @@ func (s *server) side(id string) (*fileSide, error) {
 		return nil, errFar
 	}
 	if !d.session.canFiles {
-		return nil, errors.New("Update the app on the phone to copy files.")
+		return nil, errors.New("Update Phone Remote on " + d.Name + " to copy files.")
 	}
 	return d.session.files, nil
 }
@@ -903,7 +912,7 @@ func (s *server) phoneFolder(id, path, name string) (any, error) {
 				return map[string]any{"path": m.Path, "up": m.Up, "list": all}, nil
 			}
 		case <-time.After(20 * time.Second):
-			return nil, errors.New("The phone did not answer.")
+			return nil, errors.New(f.ses.d.Name + " did not answer.")
 		}
 	}
 }
@@ -1102,7 +1111,7 @@ func (f *fileSide) again(key string) error {
 		}
 		return nil
 	case <-time.After(20 * time.Second):
-		return errors.New("The phone did not answer.")
+		return errors.New(f.ses.d.Name + " did not answer.")
 	}
 }
 

@@ -102,9 +102,15 @@ func (bootWin) Lock() error                          { return errNobody }
 func (bootWin) AskPassword() (string, []byte, error) { return "", nil, errNobody }
 func (bootWin) Discoverable(time.Duration)           {}
 func (bootWin) Hold(string, bool)                    {}
+func (bootWin) Place(x, y int)                       {}
+func (bootWin) RawKey(vk, scan int, ext, down bool)  {}
+func (bootWin) Watch(bool)                           {}
 func (bootWin) PadDriver() bool                      { return false }
 func (bootWin) AdminWindows() string                 { return "missing" }
 func (bootWin) SetAdminWindows(bool) error           { return errNobody }
+
+func (bootWin) LockInput() string       { return "missing" }
+func (bootWin) SetLockInput(bool) error { return errNobody }
 
 type signinService struct{}
 
@@ -146,7 +152,11 @@ func (signinService) Execute(_ []string, req <-chan svc.ChangeRequest, st chan<-
 	go w.listenBluetooth(s.serve)
 	stop, ended := make(chan struct{}), make(chan struct{})
 	go func() {
+		var wg sync.WaitGroup
+		wg.Add(1)
+		go (&lockHelper{}).loop(stop, &wg)
 		(&inputHelpers{}).loop(stop)
+		wg.Wait()
 		close(ended)
 	}()
 	st <- svc.Status{State: svc.Running, Accepts: accepts}
@@ -394,37 +404,10 @@ func shareOnce(s *server, requireSystem bool) error {
 // wakeSignIn presses one key on the sign-in screen, which lifts the clock picture so that
 // Windows asks for a sign-in. A service cannot press keys there itself, so a copy of it does.
 func wakeSignIn(session uint32) {
-	err := func() error {
-		var self, t windows.Token
-		if err := windows.OpenProcessToken(windows.CurrentProcess(), windows.TOKEN_DUPLICATE|windows.TOKEN_QUERY, &self); err != nil {
-			return err
-		}
-		defer self.Close()
-		if err := windows.DuplicateTokenEx(self, windows.MAXIMUM_ALLOWED, nil, windows.SecurityImpersonation, windows.TokenPrimary, &t); err != nil {
-			return err
-		}
-		defer t.Close()
-		if err := windows.SetTokenInformation(t, windows.TokenSessionId, (*byte)(unsafe.Pointer(&session)), 4); err != nil {
-			return err
-		}
-		exe, err := os.Executable()
-		if err != nil {
-			return err
-		}
-		app, _ := windows.UTF16PtrFromString(exe)
-		cmd, _ := windows.UTF16PtrFromString(`"` + exe + `" --wake`)
-		desk, _ := windows.UTF16PtrFromString(`winsta0\Winlogon`)
-		si := &windows.StartupInfo{Desktop: desk}
-		si.Cb = uint32(unsafe.Sizeof(*si))
-		var pi windows.ProcessInformation
-		if err := windows.CreateProcessAsUser(t, app, cmd, nil, nil, false, windows.CREATE_NO_WINDOW, nil, nil, si, &pi); err != nil {
-			return err
-		}
-		windows.CloseHandle(pi.Thread)
-		windows.CloseHandle(pi.Process)
-		return nil
-	}()
+	p, err := onSignInScreen(session, "--wake", 0)
 	if err != nil {
 		log.Println("wake sign-in screen:", err)
+		return
 	}
+	windows.CloseHandle(p)
 }

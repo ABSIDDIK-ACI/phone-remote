@@ -16,7 +16,7 @@
   }
   root.say = say;
   // Names, files and what people wrote themselves stay as they are.
-  const OWN = '#name,#pclist b,#moves b,#slist b,#blist .it b,#plist b,#bpath,#ppath,#winlist .it,#ptitle,#partist,#clist b,#mybtns,#mysay .ex,#ex,style,script,[data-lang]';
+  const OWN = '#name,#hops,#pclist b,#moves b,#slist b,#blist .it b,#plist b,#bpath,#ppath,#winlist .it,#ptitle,#partist,#clist b,#mybtns,#mysay .ex,#ex,style,script,[data-lang]';
   const own = e => !e || !!e.closest(OWN);
   function text(n) { if (own(n.parentElement)) return; const v = say(n.data); if (v !== n.data) n.data = v; }
   function attrs(e) { for (const a of ['placeholder', 'aria-label']) if (e.hasAttribute(a)) { const s = e.getAttribute(a), v = say(s); if (v !== s) e.setAttribute(a, v); } }

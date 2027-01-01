@@ -32,6 +32,7 @@ It works over the same Wi-Fi or hotspot, over Bluetooth alone, and, if you set i
 - **Updates**: both programs tell you about a new version and install it when you choose Update. They look at this project's releases on GitHub, and only accept files signed for it.
 - **File sharing and folder sync**, over Wi-Fi, a hotspot or Bluetooth only. Files are copied, never moved, deleted or overwritten. Failed files can be retried one by one or all together.
 - **Several PCs and several phones.** One phone can control more than one PC, and one PC can have more than one phone.
+- Use several PCs as one desk: push the pointer over the screen edge to the next PC and type there, with copied text going along. See another PC's screen in a window, and copy files between PCs. A phone connected to one PC reaches the others.
 
 ## Install
 
@@ -49,6 +50,8 @@ The files are not signed by a known publisher, so Windows and Android show a war
 - For fingerprint unlock, the Windows password is kept on the PC, sealed with a key that only the phone holds, behind its fingerprint reader.
 - The internet relay passes on encrypted messages and cannot read them. Pairing, files and tap-only unlock are refused over the internet.
 - With control of administrator windows turned on, a harmful program already running in the same Windows account could try to use it. Leave it off unless you need it.
+- A PC added to another one can be controlled by it, and both can copy files from each other. Add only PCs you trust. The controlled PC cannot control back.
+- With control of the lock screen turned on, every paired phone nearby can type there. The Windows password or PIN is still needed.
 - Anyone holding a paired phone that is unlocked may be able to control the PC. Pair only devices you trust, and remove lost ones from the **Phones** list.
 
 This is a personal project. It has not had an independent security review. On a work PC, ask your IT department before you install it, because it adds a sign-in option to Windows.
@@ -60,6 +63,8 @@ This is a personal project. It has not had an independent security review. On a 
 - Administrator windows and the Xbox controller have not been tested on a real PC yet.
 - The screen view, wake, walk-away lock and notifications have not been tested on real devices yet.
 - Word, Excel and other files have to be copied to the phone to open them. Some video formats may not play. Opening PC files has not been tested on a real phone yet.
+- Several PCs as one desk works on the same network only, and has not been tested on real PCs yet. The mouse cannot be taken away while an administrator window of the first PC is in front. Each extra PC stands directly beside the PC with the mouse, one at each side.
+- The phone's mouse and keyboard work on the lock screen only after an administrator turns this on in the PC program, only nearby, and not on the first sign-in screen after a restart. This has not been tested on a real PC yet.
 - The menus of the PC program are in English only.
 - Windows does not document where it keeps notifications, so a Windows update may stop them from arriving.
 - A retried file starts again from the beginning.

@@ -34,9 +34,9 @@ type keyInput struct {
 
 func sendNow(p unsafe.Pointer, n int) { pSendInput.Call(uintptr(n), uintptr(p), inputSize) }
 
-// sendInput goes through the helper when administrator windows may be controlled.
+// sendInput goes through the helper when administrator windows or the lock screen may be controlled.
 func sendInput(p unsafe.Pointer, n int) {
-	if !elevated.send(p, n) {
+	if !lockScreen.send(p, n) && !elevated.send(p, n) {
 		sendNow(p, n)
 	}
 }
@@ -52,6 +52,14 @@ func sendKeys(ks []keyInput) {
 func (w *win) Move(dx, dy int) { sendMouse(mouseInput{dx: int32(dx), dy: int32(dy), flags: 1}) }
 
 func (w *win) Button(b string, down bool) {
+	if b == "x1" || b == "x2" { // the two at the side
+		m := mouseInput{data: uint32(b[1] - '0'), flags: 0x80}
+		if !down {
+			m.flags = 0x100
+		}
+		sendMouse(m)
+		return
+	}
 	f := map[string]uint32{"l": 2, "r": 8, "m": 0x20}[b]
 	if f == 0 {
 		return

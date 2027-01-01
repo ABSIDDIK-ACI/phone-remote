@@ -22,16 +22,22 @@ import (
 type fake struct {
 	locked atomic.Int32
 	admin  atomic.Bool
+	lockIn atomic.Bool
 	vol    atomic.Int32
 	quiet  atomic.Bool
 	shut   atomic.Bool
 	near   func(string) int
 	notes  string
 	at     atomic.Pointer[image.Point]
+	cur    atomic.Pointer[image.Point]
 }
 
-func say(f string, a ...any)            { fmt.Printf("ACT "+f+"\n", a...) }
-func (f *fake) Move(x, y int)           { say("move %d %d", x, y) }
+func say(f string, a ...any) { fmt.Printf("ACT "+f+"\n", a...) }
+func (f *fake) Move(x, y int) {
+	p, _, _ := step(f.Monitors(), f.Cursor(), x, y)
+	f.cur.Store(&p)
+	say("move %d %d", x, y)
+}
 func (f *fake) Button(b string, d bool) { say("button %s %v", b, d) }
 func (f *fake) Scroll(x, y int)         { say("scroll %d %d", x, y) }
 func (f *fake) Laser(on bool)           { say("laser %v", on) }
@@ -111,6 +117,19 @@ func (f *fake) SetAdminWindows(on bool) error {
 	f.admin.Store(on)
 	return nil
 }
+func (f *fake) LockInput() string {
+	if f.lockIn.Load() {
+		return "on"
+	}
+	return "off"
+}
+func (f *fake) SetLockInput(on bool) error {
+	if os.Getenv("PR_DECLINE") != "" {
+		return errors.New("Nothing was changed, because an administrator did not approve it.")
+	}
+	f.lockIn.Store(on)
+	return nil
+}
 func (f *fake) BluetoothAddr() string { return "" }
 
 var fakeClip atomic.Value
@@ -121,6 +140,21 @@ func (f *fake) ClipSet(s string) error {
 	say("clip %s", strings.ReplaceAll(short(s, 60), "\n", "|"))
 	return nil
 }
+func (f *fake) ClipShare() (string, error) { return f.ClipGet() }
+func (f *fake) Monitors() []image.Rectangle {
+	return []image.Rectangle{image.Rect(0, 0, 1600, 900)}
+}
+func (f *fake) Cursor() image.Point {
+	if p := f.cur.Load(); p != nil {
+		return *p
+	}
+	return image.Pt(800, 450)
+}
+func (f *fake) Place(x, y int) { say("place %d %d", x, y); f.cur.Store(&image.Point{X: x, Y: y}) }
+func (f *fake) RawKey(vk, sc int, ext, d bool) {
+	say("raw %d %d %v %v", vk, sc, ext, d)
+}
+func (f *fake) Watch(on bool)              { say("watch %v", on) }
 func (f *fake) Volume() (int, bool, error) { return int(f.vol.Load()), f.quiet.Load(), nil }
 func (f *fake) SetVolume(n int) error      { say("volume %d", n); f.vol.Store(int32(n)); return nil }
 func (f *fake) SetMute(on bool) error      { say("mute %v", on); f.quiet.Store(on); return nil }
@@ -260,6 +294,7 @@ func main() {
 		}()
 	}
 	go s.listen()
+	go s.linkLoop()
 	go s.relayLoop(s.relayCfg)
 	u, err := s.startUI()
 	if err != nil {

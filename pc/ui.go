@@ -68,6 +68,57 @@ func (s *server) startUI() (string, error) {
 	api("away", func(id, on string) (any, error) { return map[string]any{}, s.setAway(id, on == "on") })
 	api("remove", func(id, _ string) (any, error) { return map[string]any{}, s.remove(id) })
 	api("admin-windows", func(_, on string) (any, error) { return map[string]any{}, s.p.SetAdminWindows(on == "on") })
+	api("pc-add", func(_, body string) (any, error) {
+		var q struct{ Code, Addr, Side string }
+		if err := json.Unmarshal([]byte(body), &q); err != nil {
+			return nil, err
+		}
+		n, err := s.addPC(q.Code, q.Addr, q.Side)
+		return map[string]any{"name": n}, err
+	})
+	api("pc-side", func(id, side string) (any, error) { return map[string]any{}, s.setSide(id, side) })
+	api("pc-input", func(id, body string) (any, error) {
+		ses, err := s.pcSession(id)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{}, s.screenInput(ses, body)
+	})
+	mux.HandleFunc("POST /api/pc-screen", func(w http.ResponseWriter, r *http.Request) { // length and frame, again and again
+		if subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Token")), []byte(token)) != 1 {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		ses, err := s.pcSession(r.URL.Query().Get("id"))
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
+		n, _ := strconv.Atoi(r.URL.Query().Get("n"))
+		v := s.watch(ses, n)
+		defer s.unwatch(ses, v)
+		w.Header().Set("Content-Type", "application/octet-stream")
+		out := http.NewResponseController(w)
+		out.Flush()
+		for {
+			select {
+			case b, ok := <-v.frames:
+				if !ok || writeFrame(w, b) != nil {
+					return
+				}
+				if len(v.frames) == 0 && out.Flush() != nil {
+					return
+				}
+			case <-r.Context().Done():
+				return
+			}
+		}
+	})
+	api("lock-input", func(_, on string) (any, error) {
+		err := s.p.SetLockInput(on == "on")
+		s.broadcast()
+		return map[string]any{}, err
+	})
 	api("theme", func(_, t string) (any, error) {
 		if t != "dark" && t != "light" {
 			return nil, errors.New("Unknown theme.")
@@ -152,9 +203,9 @@ func (s *server) uiState() map[string]any {
 				via += ", for notifications"
 			}
 		}
-		ds = append(ds, map[string]any{"id": d.ID, "name": d.Name, "via": via, "seen": d.Seen.Unix(), "unlock": len(d.Sealed) > 0, "files": files, "away": d.Away, "sync": d.Sync, "browse": browse})
+		ds = append(ds, map[string]any{"id": d.ID, "name": d.Name, "via": via, "seen": d.Seen.Unix(), "unlock": len(d.Sealed) > 0, "files": files, "away": d.Away, "sync": d.Sync, "browse": browse, "pc": d.PC, "link": d.Link, "trouble": d.trouble, "locked": d.Link != nil && d.session != nil && d.session.locked, "old": d.Link != nil && d.session != nil && d.session.old && d.session.canFiles})
 	}
-	return map[string]any{"update": s.updateState(), "wake": s.p.WakeReady(), "pc": s.name, "ips": localIPs(), "port": s.port, "net": s.netState, "signin": s.signin, "admin": s.p.AdminWindows(), "pad": s.p.PadDriver(), "relay": s.cfg.Relay != nil, "relayState": s.relayState, "bt": s.p.BluetoothAddr(), "ready": s.p.UnlockReady(),
+	return map[string]any{"update": s.updateState(), "wake": s.p.WakeReady(), "pc": s.name, "ips": localIPs(), "port": s.port, "net": s.netState, "signin": s.signin, "admin": s.p.AdminWindows(), "lockin": s.p.LockInput(), "pad": s.p.PadDriver(), "relay": s.cfg.Relay != nil, "relayState": s.relayState, "bt": s.p.BluetoothAddr(), "ready": s.p.UnlockReady(),
 		"offer": len(s.offer.paths), "moves": s.moveList(), "saveDir": s.p.SaveDir(), "devices": ds, "pairing": s.code != "" && time.Now().Before(s.codeEnds), "paired": s.paired}
 }
 

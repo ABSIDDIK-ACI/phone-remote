@@ -426,8 +426,15 @@ window.BN = {"words": {
 "Turn on Bluetooth on this phone, then tap again.": "এই ফোনের ব্লুটুথ চালু করে আবার ট্যাপ করুন।",
 "The PC was not found nearby.": "কাছে পিসি পাওয়া যায়নি।",
 "Point the camera at the square code on the PC": "পিসির চারকোনা কোডের দিকে ক্যামেরা ধরুন",
+"The PC is locked. The mouse works again after you unlock it.": "পিসি লক করা আছে। আনলক করলে মাউস আবার কাজ করবে।",
+"The PC is locked. From far away, tap Unlock and use your fingerprint.": "পিসি লক করা আছে। দূর থেকে আনলক চেপে আঙুলের ছাপ দিন।",
+"That PC is gone.": "ওই পিসি আর নেই।",
+"Which PC the mouse and keyboard work on": "মাউস ও কীবোর্ড কোন পিসিতে কাজ করবে",
 "Which PC is this widget for?": "এই উইজেট কোন পিসির জন্য?"
 }, "forms": [
+["(.+) is locked\\. Unlock it first\\.", "$1 লক করা আছে। আগে সেটি আনলক করুন।"],
+["(.+) is not connected\\.", "$1 সংযুক্ত নেই।"],
+["Update Phone Remote on (.+)\\.", "$1-এ Phone Remote আপডেট করুন।"],
 ["Tick (.+)", "$1 টিক দিন"],
 ["Phone Remote (\\S+) is ready", "Phone Remote $1 তৈরি"],
 ["You have version (\\S+) now\\. Tap to open it\\.", "এখন আপনার ভার্সন $1। খুলতে ট্যাপ করুন।"],

@@ -38,6 +38,7 @@ type win struct {
 	atBoot *bootState // set only in the sign-in service
 	laser  laserState
 	tray   *notifyData
+	hooks  hooks
 }
 
 func (w *win) Lock() error {
@@ -84,24 +85,7 @@ func (w *win) Locked() int {
 	if w.atBoot != nil && w.atBoot.nobody() {
 		return 1
 	}
-	var p uintptr
-	var n uint32
-	r, _, _ := pWTSQuery.Call(0, uintptr(w.session()), 25, uintptr(unsafe.Pointer(&p)), uintptr(unsafe.Pointer(&n)))
-	if r == 0 || p == 0 {
-		return -1
-	}
-	defer windows.WTSFreeMemory(p)
-	if n < 20 {
-		return -1
-	}
-	// WTSINFOEXW: Level, padding, then SessionId, SessionState, SessionFlags.
-	switch *(*int32)(unsafe.Add(*(*unsafe.Pointer)(unsafe.Pointer(&p)), 16)) {
-	case 0:
-		return 1
-	case 1:
-		return 0
-	}
-	return -1
+	return sessionLocked(w.session())
 }
 
 // Active is false once another user has switched in. A locked screen still counts as active.

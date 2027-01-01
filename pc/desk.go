@@ -29,6 +29,7 @@ type window struct {
 // desk is the part of the platform behind this file.
 type desk interface {
 	ClipGet() (string, error)
+	ClipShare() (string, error) // as ClipGet, but nothing that a password manager keeps to itself
 	ClipSet(s string) error
 	Volume() (percent int, muted bool, err error)
 	SetVolume(percent int) error

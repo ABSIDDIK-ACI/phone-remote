@@ -49,9 +49,10 @@ func (s *server) settleOffer() {
 		s.mu.Unlock()
 		return
 	}
-	to := []string{}
+	to, any := []string{}, false
 	for _, d := range s.cfg.Devices {
-		if d.takesFiles() {
+		any = any || d.takesFiles()
+		if d.takesFiles() && d.Link == nil && !d.PC { // the menu says phone, so a PC has to be chosen
 			to = append(to, d.ID)
 		}
 	}
@@ -63,7 +64,7 @@ func (s *server) settleOffer() {
 	case len(to) == 1:
 		s.sendOffer(to[0])
 	case told:
-	case len(to) > 1:
+	case any:
 		s.p.OpenPage()
 	case known == 0:
 		s.dropOffer()
@@ -112,7 +113,7 @@ func (s *server) sendOffer(id string) {
 			}
 		}
 		if why == "" {
-			s.p.Notify("Sent " + count(sent) + " to " + name + ". Look in Download, Phone Remote.")
+			s.p.Notify("Sent " + count(sent) + " to " + name + ". Look in Downloads, Phone Remote.")
 		} else {
 			s.p.Notify("Sent " + itoa(sent) + " of " + count(len(paths)) + " to " + name + ". Open Phone Remote to retry. " + why)
 		}

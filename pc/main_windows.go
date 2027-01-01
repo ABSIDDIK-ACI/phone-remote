@@ -318,6 +318,18 @@ func main() {
 		}
 		return
 	}
+	if len(os.Args) == 4 && os.Args[1] == "--lock-screen" {
+		if setAllowed(lockKey, os.Args[3], os.Args[2] == "on") != nil {
+			os.Exit(4)
+		}
+		return
+	}
+	if len(os.Args) == 3 && os.Args[1] == "--lock-input" {
+		if runLockInput(os.Args[2]) != nil {
+			os.Exit(3)
+		}
+		return
+	}
 	background := len(os.Args) > 1 && os.Args[1] == "--background"
 	var send []string
 	if len(os.Args) > 1 && os.Args[1] == "--send" {
@@ -357,7 +369,10 @@ func main() {
 	}
 	go w.shareWithService(s)
 	go elevated.loop()
+	go lockLoop()
+	w.hooks.c = &s.cross
 	go s.listen()
+	go s.linkLoop()
 	go s.relayLoop(s.relayCfg)
 	go w.listenBluetooth(s.serve)
 	os.RemoveAll(s.updateDir()) // the setup file of the last update

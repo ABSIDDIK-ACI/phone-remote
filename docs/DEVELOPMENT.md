@@ -95,3 +95,20 @@ The page is written in English. `assets/lang.js` exchanges every text as it appe
 
 ## PC files without copying (1.16, PC and phone)
 `read` asks for up to 1 MB of a file from any place in it (`look` in `pc/files.go`); the answer is `part` with size and time, the bytes, `end`. The same rules as for copying apply: unlocked PC, near only, and nothing is written. `PcFile.java` turns that into a file that can be read anywhere: pieces of 256 KB (32 KB over Bluetooth), a few ahead, up to 24 MB kept in memory. It waits up to 20 seconds when the link drops and notices when the file changes. `Viewer.java` shows photos (ImageDecoder), videos and music (MediaPlayer on a MediaDataSource), PDF (PdfRenderer on a proxy file descriptor) and text. Which endings open is listed in `KIND` in `files.js`. The PC says `peek` in `st` when it can do this.
+
+## Several PCs as one desk (1.17, PC and phone)
+- `pc/link.go`: this PC joins another one the way a phone does (`clientHandshake`, pairing with `k:"pc"`). The entry in the list of devices has `link` on the PC that controls, and `pc` on the one that is controlled. The key of a `link` entry is refused for coming in, so a controlled PC can never control back; for both directions each PC adds the other. Local network only (`nearby`).
+- A PC that shows a code is found by `PRMQ2` and a tag made from the code; later it is found by its PC number as before.
+- `pc/cross.go`: `crossing` is the controlling side (which edge, what is held, the queue), `guest` the controlled side. Messages: `in`, `mv`, `kd`, `leave`, and `out` back; see the top of `link.go`. Held keys are let go whenever the pointer goes home or the link ends. Corners do not cross, nor does a drag.
+- `pc/cross_windows.go`: low-level mouse and keyboard hooks, on only while another PC is connected. They ignore what programs send, so two PCs cannot feed each other. Windows hides input meant for administrator windows from them.
+- A phone's mouse and keys follow the pointer to the other PC (`crossing.phone`); `hop` chooses a PC by name, `st.pcs` and `st.at` fill the row at the top of the Mouse and Keys pages.
+- Copied text goes along (`clip`, `clipget` with `k:"desk"`), except what a password manager marks as private.
+- The other PC's screen is the phone's screen view, passed to the settings page by `/api/pc-screen`; files use the same code as with a phone.
+- Tests: `link_test.go`, `cross_windows_test.go`, `tests/desk_page.py` (two stand-ins and the page), `tests/wine_desk.sh` (the Windows program in both roles).
+
+## The phone on the lock screen (1.18, PC and phone)
+- Off by default; on and off need an administrator (`--lock-screen on|off SID`, value per Windows user in HKLM\SOFTWARE\PhoneRemote\LockInput). `pc/lockscreen_windows.go`.
+- While that user's session is locked, the service runs `PhoneRemoteService.exe --lock-input SID` on the Winlogon desktop. It takes only mouse and keyboard records, only from a byte-identical program in the same session, over a pipe that the PC program accepts only when Windows owns it.
+- The dimmed permission question (UAC) appears on the same desktop. So the helper checks before every step that the session is locked, and ends within 0.1 s after it is not.
+- Only phones nearby may use it: not over the internet, and not a linked PC (`server.mayTouch`). The sign-in screen after a restart is not covered.
+- Tests: `TestLockInput` (Wine), `TestLockScreenTouch`. The real lock screen needs a test on real Windows.

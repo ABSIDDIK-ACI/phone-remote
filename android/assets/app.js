@@ -38,7 +38,7 @@ function app() {
   $('setup').hidden = A.paired && !adding; $('scancel').hidden = !A.paired; $('name').textContent = A.paired ? A.pc : 'Phone Remote'; $('name').classList.toggle('more', !!A.paired); if (!A.paired) $('pcs').hidden = true;
   if (document.activeElement !== $('label')) $('label').value = A.pc || '';
   $('widp').textContent = 'One tap unlocks the PC when it is locked, and locks it when it is open.' + (many ? ' This adds one for ' + A.pc + '. Each PC can have its own.' : '');
-  const up = A.link === 'connected'; gamePage(); if (!up) { closeGame(); S = {}; unlocking = false; setAir(false); }
+  const up = A.link === 'connected'; gamePage(); if (!up) { closeGame(); S = {}; unlocking = false; setAir(false); } hops();
   $('stat').className = up ? 'on' : ''; $('stat').textContent = up ? 'Connected over ' + A.via : A.why ? WHY[A.why] : A.paired ? 'Connecting' : 'Not connected';
   $('btbar').hidden = up || !BT[A.why]; $('bttext').textContent = BT[A.why] || ''; $('btgo').textContent = A.why === 'btoff' ? 'Turn on' : A.why === 'btperm' ? 'Allow' : 'Use Bluetooth';
   $('mode').value = A.mode; $('guard').checked = A.guard; $('dark').checked = A.dark !== false; theme(A.dark !== false); $('speed').value = A.speed; $('gspeed').value = A.gspeed;
@@ -49,8 +49,13 @@ function app() {
   Q('[data-lang]').forEach(b => b.classList.toggle('sel', b.dataset.lang === A.lang)); examples(); lock(); files(); drawPCs(); commands(); deskState();
 }
 function drawPCs() { if (!$('pcs').hidden && !picking) $('pclist').replaceChildren(...pcList(A.pcs, p => { $('pcs').hidden = true; if (p.slot === A.slot) return; const f = () => Phone.show(p.slot); F.syncing || F.list.some(m => m.state === 'run' || m.state === 'wait') ? ask('Switch to ' + p.name + '?', 'Files are still being copied with ' + A.pc + '. Switching stops that.', 'Switch', f) : f(); })); }
+// PCs that stand on one desk with this one: the phone's mouse and keys can go on there.
+function hops() {
+  const l = A.link === 'connected' && S.pcs || [], e = $('hops'); e.hidden = !l.length || page !== 'pad' && page !== 'keys';
+  e.replaceChildren(...l.length ? [{ id: '', n: A.pc || S.pc, on: true }, ...l].map(p => { const b = el('button', p.n); b.classList.toggle('on', p.id === (S.at || '')); b.disabled = !p.on; b.onclick = () => { Phone.buzz(); send({ t: 'hop', s: p.id }); }; return b; }) : []);
+}
 function pc(m) {
-  if (m.t === 'st') { S = m; gamePage(); if (m.locked === 0) unlocking = false; lock(); files(); deskState(); }
+  if (m.t === 'st') { S = m; gamePage(); hops(); if (m.locked === 0) unlocking = false; lock(); files(); deskState(); }
   else if (m.t === 'info') info(m);
   else if (m.t === 'notes') { noteBad = m.s || ''; noteState(); }
   else if (m.t === 'note' || m.t === 'err') { toast(m.s); if (page === 'voice') $('did').textContent = m.s; }
@@ -58,14 +63,14 @@ function pc(m) {
   else if (m.t === 'unlock') { unlocking = false; if (!m.ok) toast(m.s); else Phone.buzz(); lock(); }
 }
 function lock() {
-  $('lockbar').hidden = S.locked !== 1; $('locktext').textContent = unlocking ? 'Unlocking' : 'The PC is locked'; $('unlock').disabled = unlocking;
+  $('lockbar').hidden = S.locked !== 1; $('locktext').textContent = unlocking ? 'Unlocking' : S.lockin === false && A.via !== 'Internet' ? 'The PC is locked. The mouse works again after you unlock it.' : 'The PC is locked'; $('unlock').disabled = unlocking;
   $('unlstate').textContent = A.hasUnlock && S.unlock !== false ? A.via === 'Internet' ? 'On. Over the internet, unlocking always asks for your fingerprint.' : 'On. When the PC is locked, tap Unlock and touch the sensor. After that a tap is enough, until the PC has been locked for more than an hour.' : 'Off. To turn it on, open Phone Remote on the PC and choose Set up unlock.';
 }
 function unlock() { if (S.locked === 0) return toast('The PC is already unlocked.'); Phone.unlock(); }
 
 // ---- navigation ----
 const TABS = Q('nav button').map(b => b.dataset.p);
-function go(p) { const was = TABS.indexOf(page), now = TABS.indexOf(p); document.body.style.setProperty('--i', now); $('p-' + p).classList.toggle('back', now < was); page = p; closeGame(); aim(false); if (p !== 'pad') setAir(false); Q('.pg').forEach(e => e.classList.toggle('on', e.id === 'p-' + p)); Q('nav button').forEach(b => b.classList.toggle('on', b.dataset.p === p)); Phone.volumeKeys(p === 'show'); document.activeElement.blur(); }
+function go(p) { const was = TABS.indexOf(page), now = TABS.indexOf(p); document.body.style.setProperty('--i', now); $('p-' + p).classList.toggle('back', now < was); page = p; hops(); closeGame(); aim(false); if (p !== 'pad') setAir(false); Q('.pg').forEach(e => e.classList.toggle('on', e.id === 'p-' + p)); Q('nav button').forEach(b => b.classList.toggle('on', b.dataset.p === p)); Phone.volumeKeys(p === 'show'); document.activeElement.blur(); }
 Q('nav button').forEach(b => b.onclick = () => { if (adding || !A.paired) return; shutPCs(); $('prefs').hidden = true; go(b.dataset.p); });
 // ---- several PCs ----
 const shutPCs = () => { $('pcs').hidden = true; if (picking) { picking = null; Phone.shareTo(''); } };

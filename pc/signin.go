@@ -28,6 +28,9 @@ func (s *server) signinRecord() signinRecord {
 	r := signinRecord{PCID: s.cfg.PCID, Relay: s.cfg.Relay}
 	unlock := false
 	for _, d := range s.cfg.Devices {
+		if d.PC || d.Link != nil { // only phones sign in
+			continue
+		}
 		unlock = unlock || len(d.Sealed) > 0
 		k, err := s.p.Unprotect(d.Key)
 		if err != nil {
@@ -54,6 +57,7 @@ func (s *server) takeQuick(r signinReply) {
 // newSignInServer answers phones of all users who set up unlock. It writes no config file.
 func newSignInServer(p platform, port int, name string) *server {
 	s := &server{p: p, port: port, name: name, handling: make(chan struct{}, 8), owners: map[string]signinRecord{}}
+	s.cross.init(s)
 	go s.watchLock()
 	return s
 }
