@@ -1,7 +1,7 @@
 #!/bin/bash
 # The Files section of the PC page, with a connected phone.
 export LC_ALL=C.UTF-8; unset JAVA_TOOL_OPTIONS _JAVA_OPTIONS; cd "$(dirname "$0")"; rm -rf /tmp/fc /tmp/df; mkdir -p /tmp/fc /tmp/df/{cfg,pc,save}
-javac -nowarn -cp ~/lib/json.jar -d /tmp/fc ../android/src/com/phoneremote/app/{Proto,Files,Sync}.java com/phoneremote/app/FileCopy.java || exit 1; (cd ../pc && go build -o /tmp/devpc .) || exit 1
+javac -nowarn -cp ~/lib/json.jar -d /tmp/fc ../android/src/com/phoneremote/app/{Proto,Files,PcFile,Sync}.java com/phoneremote/app/FileCopy.java || exit 1; (cd ../pc && go build -o /tmp/devpc .) || exit 1
 PR_OFFER=/tmp/df/offer PR_ROOT=/tmp/df/pc PR_SAVE=/tmp/df/save PR_PORT=47922 timeout 100 /tmp/devpc /tmp/df/cfg > /tmp/df/log 2>&1 & sleep 1.5; U=$(grep -o 'http.*' /tmp/df/log)
 C=$(curl -s --noproxy 127.0.0.1 -X POST -H "X-Token: ${U#*#}" ${U%/#*}/api/pair | python3 -c 'import json,sys;print(json.load(sys.stdin)["code"])')
 timeout 60 java -cp /tmp/fc:$HOME/lib/json.jar com.phoneremote.app.FileCopy 47922 $C "$U" /tmp/df/pc /tmp/df/save /tmp/df/phone /tmp/df/offer page & sleep 2.5; timeout 50 python3 files_page.py "$U"; kill %1 %2

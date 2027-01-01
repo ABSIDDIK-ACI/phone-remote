@@ -16,6 +16,9 @@ public class FilesTest {
   static String read(File f) throws IOException { return f.exists() ? new String(java.nio.file.Files.readAllBytes(f.toPath()), "UTF-8") : ""; }
   static File write(File f, String s) throws IOException { f.getParentFile().mkdirs(); java.nio.file.Files.write(f.toPath(), s.getBytes("UTF-8")); f.setLastModified(System.currentTimeMillis() - 60000); return f; }
 
+  static android.view.View text(android.view.View v, String t) { if (v.getVisibility() != android.view.View.VISIBLE) return null; if (v instanceof android.widget.TextView && ((android.widget.TextView) v).getText().toString().contains(t)) return v; if (v instanceof android.view.ViewGroup) for (int i = 0; i < ((android.view.ViewGroup) v).getChildCount(); i++) { android.view.View r = text(((android.view.ViewGroup) v).getChildAt(i), t); if (r != null) return r; } return null; }
+  static boolean has(android.view.View v, String t) { return text(v, t) != null; }
+  static void click(android.view.View v, String t) { android.view.View x = text(v, t); assertNotNull(t, x); x.performClick(); }
   @Test public void sharesBrowsesAndSyncs() throws Exception {
     String code = System.getenv("PR_CODE4"); org.junit.Assume.assumeNotNull(code);
     Context c = RuntimeEnvironment.getApplication(); WidgetTest.V v = new WidgetTest.V(c);
@@ -32,6 +35,16 @@ public class FilesTest {
     // browsing and copying through the page's own calls
     write(new File(PC, "Docs/a.txt"), "hello"); until("PC folder", () -> { LaunchTest.call(b, "folder", 5, true, PC + "/Docs", ""); Thread.sleep(60); shadowOf(Looper.getMainLooper()).idle(); return shadowOf(w).getLastEvaluatedJavascript().contains("a.txt"); });
     PhoneFiles f = (PhoneFiles) get(a.get(), "phone"); LaunchTest.call(b, "copy", PC + "/Docs", "[\"a.txt\"]"); until("copied to phone", () -> f.files.list().toString().contains("\"a.txt\"") && f.files.list().getJSONObject(0).getString("state").equals("done"));
+    // looking at files that stay on the PC
+    java.awt.image.BufferedImage im = new java.awt.image.BufferedImage(300, 200, 1); im.setRGB(3, 3, 0xff0000); javax.imageio.ImageIO.write(im, "png", write(new File(PC, "Look/1.png"), "")); write(new File(PC, "Look/t.txt"), "হ্যালো there"); write(new File(PC, "Look/s.mp3"), "abc");
+    int rows = f.files.list().length(); String L2 = PC + "/Look"; LaunchTest.call(b, "look", L2, "[{\"n\":\"1.png\",\"k\":\"image\",\"s\":9},{\"n\":\"gone.png\",\"k\":\"image\",\"s\":9}]", 0); until("viewer", () -> get(a.get(), "viewer") != null); Viewer[] v1 = {(Viewer) get(a.get(), "viewer")};
+    v1[0].measure(1080 | 1 << 30, 2000 | 1 << 30); v1[0].layout(0, 0, 1080, 2000); try { until("photo", () -> get(v1[0], "photo") != null); } catch (AssertionError e) { System.out.println("NOTE " + ((android.widget.TextView) get(v1[0], "note")).getText() + org.robolectric.shadows.ShadowLog.getLogsForTag("PhoneRemote")); for (org.robolectric.shadows.ShadowLog.LogItem i : org.robolectric.shadows.ShadowLog.getLogsForTag("PhoneRemote")) if (i.throwable != null) i.throwable.printStackTrace(System.out); throw e; } Viewer.Photo ph = (Viewer.Photo) get(v1[0], "photo"); ph.draw(new android.graphics.Canvas(android.graphics.Bitmap.createBitmap(1080, 2000, android.graphics.Bitmap.Config.ARGB_8888)));
+    click(v1[0], "Next"); until("a broken picture says so", () -> has(v1[0], "cannot be read")); click(v1[0], "Previous"); until("back again", () -> get(v1[0], "photo") != null);
+    click(v1[0], "Copy to phone"); until("copied after all", () -> has(v1[0], "Copied")); assertEquals(rows + 1, f.files.list().length()); a.get().onBackPressed(); assertNull(get(a.get(), "viewer"));
+    LaunchTest.call(b, "look", L2, "[{\"n\":\"t.txt\",\"k\":\"text\",\"s\":9}]", 0); until("text", () -> { v1[0] = (Viewer) get(a.get(), "viewer"); return v1[0] != null && has(v1[0], "হ্যালো there"); }); click(v1[0], "Close"); assertNull(get(a.get(), "viewer"));
+    LaunchTest.call(b, "look", L2, "[{\"n\":\"gone.txt\",\"k\":\"text\",\"s\":9}]", 0); until("a missing file", () -> { v1[0] = (Viewer) get(a.get(), "viewer"); return v1[0] != null && has(v1[0], "cannot be read"); }); click(v1[0], "Close");
+    org.robolectric.shadows.ShadowMediaPlayer.setMediaInfoProvider(x -> new org.robolectric.shadows.ShadowMediaPlayer.MediaInfo(65000, 5)); android.media.MediaDataSource[] src = {null};
+    LaunchTest.call(b, "look", L2, "[{\"n\":\"s.mp3\",\"k\":\"audio\",\"s\":3}]", 0); until("plays", () -> { v1[0] = (Viewer) get(a.get(), "viewer"); return v1[0] != null && has(v1[0], "/ 1:05") && has(v1[0], "Pause"); }); click(v1[0], "Pause"); assertTrue(has(v1[0], "Play")); click(v1[0], "Play"); assertTrue(has(v1[0], "Pause")); click(v1[0], "Close"); assertNull(get(a.get(), "viewer"));
     // sync
     File store = Environment.getExternalStorageDirectory(), L = new File(store, "DCIM/Camera"), R = new File(PC, "Photos"); R.mkdirs(); write(new File(L, "p1.jpg"), "p1"); write(new File(R, "r1.jpg"), "r1");
     LaunchTest.call(b, "addSync", 6, L.getPath(), R.getPath(), "both"); until("first sync", () -> read(new File(R, "p1.jpg")).equals("p1") && read(new File(L, "r1.jpg")).equals("r1") && !f.busy());
@@ -45,5 +58,5 @@ public class FilesTest {
     a.start().resume(); until("connected again", () -> f.files.ready()); assertEquals(1, f.syncs().length()); assertTrue(f.syncs().getJSONObject(0).toString(), f.syncs().getJSONObject(0).has("last")); LaunchTest.call(b, "removeSync", 7, f.syncs().getJSONObject(0).getString("id")); until("removed", () -> f.syncs().length() == 0); assertTrue(new File(L, "p1.jpg").exists() && new File(R, "p1.jpg").exists()); assertEquals(0, c.getSystemService(JobScheduler.class).getAllPendingJobs().stream().filter(x -> x.getId() != 2).count());
     a.pause().stop().destroy();
   }
-  static Object get(Object o, String n) throws Exception { java.lang.reflect.Field f = MainActivity.class.getDeclaredField(n); f.setAccessible(true); return f.get(o); }
+  static Object get(Object o, String n) throws Exception { for (Class<?> k = o.getClass(); k != null; k = k.getSuperclass()) try { java.lang.reflect.Field f = k.getDeclaredField(n); f.setAccessible(true); return f.get(o); } catch (NoSuchFieldException e) { } throw new NoSuchFieldException(n); }
 }

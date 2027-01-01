@@ -25,7 +25,7 @@ import (
 
 // Tests build with their own values.
 var (
-	version    = "1.15.0"
+	version    = "1.16.0"
 	updateBase = "https://github.com/ABSIDDIK-ACI/phone-remote/releases/"
 	updateKey  = "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2tk0iqGSngGeozogSf5NpGL3R6MT7Xo8ds8WkuPGTwtROVp3mYu+kVSUFNMO5iNBUPQzyu+lSfqmtw10FKZr0w=="
 )
@@ -49,7 +49,7 @@ type updater struct { // guarded by server.mu
 	checked time.Time
 }
 
-// numbers reads 1.15.0; anything else is no version.
+// numbers reads 1.16.0; anything else is no version.
 func numbers(v string) ([3]int, bool) {
 	var n [3]int
 	p := strings.Split(v, ".")

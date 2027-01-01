@@ -41,6 +41,22 @@ class FileCopy {
     static boolean same(File f, byte[] b) throws Exception { return f.exists() && f.length() == b.length && Arrays.equals(b, java.nio.file.Files.readAllBytes(f.toPath())); }
     static void cut(Phone h) throws Exception { h.s.close(); soon(() -> !h.files.ready()); Thread.sleep(300); }
 
+    /** Looking at a file without copying it. */
+    static void looks(byte[] id, byte[] key, File pc, byte[] big) throws Exception {
+        Phone h = new Phone(id, key); File d = new File(pc, "Look"); write(new File(d, "big.bin"), big, 60); write(new File(d, "empty.txt"), "", 60); write(new File(d, "a.txt"), "hello", 60);
+        int before = h.files.list().length(), rows = api("state", "", new byte[0]).getJSONArray("moves").length(); String[] had = got.list();
+        PcFile f = new PcFile(h.files, d.getPath(), "big.bin", false); Random r = new Random(3); byte[] b = new byte[300000]; boolean ok = true;
+        for (int i = 0; i < 60; i++) { int at = r.nextInt(big.length), n = f.read(at, b, 5, 1 + r.nextInt(290000), i % 5); for (int k = 0; k < n; k++) if (b[5 + k] != big[at + k]) ok = false; }
+        ck(ok, "pieces from anywhere in a file are right"); ck(f.read(big.length, b, 0, 10, 0) == -1, "the end of the file is known"); ck(Arrays.equals(f.all(1 << 30), big), "the whole file"); f.close();
+        PcFile s = new PcFile(h.files, d.getPath(), "big.bin", true); ck(Arrays.equals(s.all(100000), Arrays.copyOf(big, 100000)), "small pieces for Bluetooth");
+        // the link goes and comes back in the middle
+        cut(h); new Thread(() -> { try { Thread.sleep(700); h.connect(id, key); } catch (Exception e) { } }).start(); ck(s.read(big.length - 1000, b, 0, 1000, 0) == 1000 && b[999] == big[big.length - 1], "waits for the connection to come back");
+        write(new File(d, "big.bin"), Arrays.copyOf(big, big.length - 7), 10); ck(why(() -> { s.read(big.length / 2, b, 0, 1000, 0); return 1; }).contains("changed on the PC"), "a changed file is noticed"); s.close(); ck(why(() -> { s.read(0, b, 0, 10, 0); return 1; }).equals("Closed."), "nothing after closing");
+        PcFile e = new PcFile(h.files, d.getPath(), "empty.txt", false); ck(e.all(100).length == 0, "an empty file"); e.close();
+        for (String n : new String[]{"none.txt", "../a.txt", "..", "", "a.txt/.."}) { PcFile x = new PcFile(h.files, d.getPath(), n, false); ck(!why(() -> { x.all(100); return 1; }).isEmpty(), "refused: '" + n + "'"); x.close(); }
+        ck(h.files.list().length() == before && api("state", "", new byte[0]).getJSONArray("moves").length() == rows && Arrays.equals(had, got.list()), "looking copies nothing"); h.s.close(); soon(() -> !h.files.ready()); Thread.sleep(300);
+    }
+
     /** Every way a file can start, cut off in the middle and tried again from either side. */
     static void retries(byte[] id, byte[] key, String dev, File pc, File save, File offer, byte[] big) throws Exception {
         Phone h = new Phone(id, key); Files f = h.files; for (String n : new String[]{"r1.bin", "r2.bin", "r3.bin", "r4.bin"}) write(new File(pc, "Retry/" + n), big, 60);
@@ -126,7 +142,7 @@ class FileCopy {
         // link drops in the middle
         slow = true; Files.Move z = f.put(() -> new ByteArrayInputStream(big), "cut.bin", big.length, 0, null, false); Thread.sleep(400); h.s.close(); wait(z); slow = false; Thread.sleep(300); ck(z.err.equals(Files.DROPPED) && names(save).stream().noneMatch(s -> s.contains("cut") || s.contains("part")), "a dropped link leaves nothing behind"); ck(!f.ready() && why(run).contains("Not connected"), "and says so");
         write(new File(a[6]), pc + "/Docs/a.txt", 0); Thread.sleep(1200); int had = names(got).size(); h = new Phone(id, key); for (int i = 0; i < 60 && names(got).size() == had; i++) Thread.sleep(50); ck(names(got).size() == had + 1, "right-click files wait for the phone");
-        h.s.close(); Thread.sleep(200); write(new File(save.getParentFile(), "open"), "", 0); retries(id, key, dev, pc, save, new File(a[6]), Arrays.copyOf(big, 6_000_000));
+        h.s.close(); Thread.sleep(200); write(new File(save.getParentFile(), "open"), "", 0); looks(id, key, pc, big); retries(id, key, dev, pc, save, new File(a[6]), Arrays.copyOf(big, 6_000_000));
         System.out.println(bad == 0 ? "ALL OK" : bad + " FAILED"); System.exit(bad);
     }
 }

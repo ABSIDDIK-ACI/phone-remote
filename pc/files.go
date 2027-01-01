@@ -11,6 +11,7 @@ package main
 //   tree p         -> ls         all files in a synced folder, names are paths in it
 //   pair, unpair p -> ok         allows a folder for sync, also while the PC is locked
 //   again k      -> ok         the side that started file k is asked to start it once more
+//   read p,n,o,c -> part s,m  then at most c bytes from o on as data, end   (only looked at, not kept)
 // Every file has a key k that stays the same when it is tried again.
 // stop ends an operation, err explains why one failed. Data frames are 1, number, bytes.
 import (
@@ -52,6 +53,8 @@ type fmsg struct {
 	Err  string   `json:"x,omitempty"`
 	Time int64    `json:"m,omitempty"`
 	Key  string   `json:"k,omitempty"`
+	At   int64    `json:"o,omitempty"`
+	Len  int64    `json:"c,omitempty"`
 	Rel  bool     `json:"r,omitempty"` // the name is a path inside a synced folder
 }
 
@@ -92,10 +95,11 @@ type fileSide struct {
 	moves map[uint32]*move
 	calls map[uint32]chan fmsg
 	over  bool
+	looks chan struct{} // how many pieces are read at once
 }
 
 func newFileSide(s *server, ses *session) *fileSide {
-	f := &fileSide{s: s, ses: ses, mu: &s.fmu, moves: map[uint32]*move{}, calls: map[uint32]chan fmsg{}}
+	f := &fileSide{s: s, ses: ses, mu: &s.fmu, moves: map[uint32]*move{}, calls: map[uint32]chan fmsg{}, looks: make(chan struct{}, 4)}
 	f.cond = sync.NewCond(f.mu)
 	return f
 }
@@ -143,6 +147,8 @@ func (f *fileSide) handle(m fmsg) {
 		go f.list(m)
 	case "get":
 		go f.serveGet(m)
+	case "read":
+		go f.look(m)
 	case "tree":
 		go f.tree(m)
 	case "pair", "unpair":
@@ -564,6 +570,55 @@ func (f *fileSide) serveGet(m fmsg) {
 	}
 	if f.send(fmsg{I: m.I, Op: "meta", Name: x.name, Size: x.size, Time: i.ModTime().Unix()}) == nil {
 		f.body(x)
+	}
+}
+
+const maxLook = 1 << 20
+
+// look sends a piece of a file, for showing it on the phone without copying it there.
+func (f *fileSide) look(m fmsg) {
+	f.looks <- struct{}{}
+	defer func() { <-f.looks }()
+	err := func() error {
+		p, err := inside(m.Path, m.Name)
+		if err != nil || m.Name == "" || m.At < 0 || m.Len <= 0 {
+			return errUnreadable
+		}
+		if err := f.allowed(p); err != nil {
+			return err
+		}
+		i, err := os.Stat(p)
+		if err != nil || !i.Mode().IsRegular() {
+			return errUnreadable
+		}
+		h, err := os.Open(p)
+		if err != nil {
+			return errors.New("This file cannot be read. Another program may be using it.")
+		}
+		defer h.Close()
+		chunk, _ := flow(f.ses.via)
+		left := min(m.Len, maxLook, max(0, i.Size()-m.At))
+		if err := f.send(fmsg{I: m.I, Op: "part", Size: i.Size(), Time: i.ModTime().Unix()}); err != nil {
+			return nil
+		}
+		buf := make([]byte, 5+chunk)
+		buf[0] = 1
+		binary.BigEndian.PutUint32(buf[1:], m.I)
+		for at := m.At; left > 0; {
+			n := int(min(left, int64(chunk)))
+			if _, err := h.ReadAt(buf[5:5+n], at); err != nil && err != io.EOF {
+				return errUnreadable
+			}
+			if f.ses.c.sendRaw(buf[:5+n]) != nil {
+				return nil
+			}
+			at, left = at+int64(n), left-int64(n)
+		}
+		f.send(fmsg{I: m.I, Op: "end"})
+		return nil
+	}()
+	if err != nil {
+		f.send(fmsg{I: m.I, Op: "err", Err: err.Error()})
 	}
 }
 

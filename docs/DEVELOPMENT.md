@@ -92,3 +92,6 @@ For each release: raise the versions, build, run `release/make.sh 1.13.0 "What i
 
 ## Bangla (1.15, phone)
 The page is written in English. `assets/lang.js` exchanges every text as it appears, with the words in `assets/bn.js`; `Say.java` reads the same file for what Android shows. A new text needs a line in `bn.js`; texts with a name or number in them go under `forms`. Names, files and window titles are left alone (the list `OWN` in `lang.js`). The test part `bangla` in `tests/ui.py` fails when English is left on a screen or a button gets too narrow.
+
+## PC files without copying (1.16, PC and phone)
+`read` asks for up to 1 MB of a file from any place in it (`look` in `pc/files.go`); the answer is `part` with size and time, the bytes, `end`. The same rules as for copying apply: unlocked PC, near only, and nothing is written. `PcFile.java` turns that into a file that can be read anywhere: pieces of 256 KB (32 KB over Bluetooth), a few ahead, up to 24 MB kept in memory. It waits up to 20 seconds when the link drops and notices when the file changes. `Viewer.java` shows photos (ImageDecoder), videos and music (MediaPlayer on a MediaDataSource), PDF (PdfRenderer on a proxy file descriptor) and text. Which endings open is listed in `KIND` in `files.js`. The PC says `peek` in `st` when it can do this.

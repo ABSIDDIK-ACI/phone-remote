@@ -16,6 +16,7 @@ It works over the same Wi-Fi or hotspot, over Bluetooth alone, and, if you set i
 
 - **Touchpad, keyboard and media keys.** The phone's motion sensor can also move the pointer.
 - **The PC's screen on the phone.** Tap, drag, scroll and zoom on it. Only near the PC, over Wi-Fi, a hotspot or Bluetooth.
+- **Open PC files on the phone** without copying them: photos, videos, music, PDF and text. Near the PC only.
 - **Shared clipboard.** Send copied text to the PC, or copy text from it.
 - **Volume, battery, what is playing and open windows** of the PC, on the Media page.
 - **Presentation remote** with a red dot on the screen.
@@ -58,6 +59,7 @@ This is a personal project. It has not had an independent security review. On a 
 - Windows that run as administrator can be controlled only after an administrator turns this on in the PC program. It is off by default. The dimmed Windows permission screen always needs the PC's own mouse and keyboard.
 - Administrator windows and the Xbox controller have not been tested on a real PC yet.
 - The screen view, wake, walk-away lock and notifications have not been tested on real devices yet.
+- Word, Excel and other files have to be copied to the phone to open them. Some video formats may not play. Opening PC files has not been tested on a real phone yet.
 - The menus of the PC program are in English only.
 - Windows does not document where it keeps notifications, so a Windows update may stop them from arriving.
 - A retried file starts again from the beginning.

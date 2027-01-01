@@ -104,7 +104,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     // ---- several PCs ----
     /** Works with this PC from now on. The link is started separately. */
     private void attach(Vault v) {
-        if (link != null) { closeScreen(); link.stop(); phone.files.close(); if (pad.on()) { game("", false); emit("back"); } gyro(false); unsent.put(vault.slot, phone.files.failed()); }
+        if (link != null) { closeScreen(); closeViewer(); link.stop(); phone.files.close(); if (pad.on()) { game("", false); emit("back"); } gyro(false); unsent.put(vault.slot, phone.files.failed()); }
         vault = v;
         state = "stopped";
         via = why = "";
@@ -171,8 +171,9 @@ public class MainActivity extends Activity implements SensorEventListener {
         super.onStop();
         visible = false;
         closeScreen();
+        if (viewer != null) viewer.pause();
         left = SystemClock.elapsedRealtime();
-        if (sideways) { game("", false); emit("back"); }
+        if (sideways && viewer == null) { game("", false); emit("back"); }
         gyro(false);
         if (speech != null) speech.cancel();
         if (!phone.busy()) link.stop(); // otherwise when the last file is done
@@ -325,11 +326,12 @@ public class MainActivity extends Activity implements SensorEventListener {
         });
     }
 
-    @Override protected void onDestroy() { super.onDestroy(); if (speech != null) speech.destroy(); link.stop(); phone.files.close(); work.shutdownNow(); UpdateReceiver.screen = null; TransferService.stop(getApplicationContext()); ready = false; web.destroy(); }
+    @Override protected void onDestroy() { super.onDestroy(); if (speech != null) speech.destroy(); closeViewer(); link.stop(); phone.files.close(); work.shutdownNow(); UpdateReceiver.screen = null; TransferService.stop(getApplicationContext()); ready = false; web.destroy(); }
 
     private void enter() {
         open = true;
         web.setVisibility(View.VISIBLE);
+        if (viewer != null) viewer.setVisibility(View.VISIBLE);
         link.start();
         push();
         web.removeCallbacks(tick);
@@ -373,6 +375,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     private void guard() {
         open = false;
         web.setVisibility(View.INVISIBLE);
+        if (viewer != null) viewer.setVisibility(View.INVISIBLE);
         if (Build.VERSION.SDK_INT >= 30) {
             new BiometricPrompt.Builder(this).setTitle(Say.t(this, "Open Phone Remote"))
                 .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK | BiometricManager.Authenticators.DEVICE_CREDENTIAL).build()
@@ -426,6 +429,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     private void fitScreen() {
         float d = getResources().getDisplayMetrics().density;
         if (screen != null) screen.setPadding(0, Math.round(edgeTop * d), 0, Math.round(edgeBottom * d));
+        if (viewer != null) viewer.edges(Math.round(edgeTop * d), Math.round(edgeBottom * d));
     }
 
     private void openScreen() {
@@ -550,6 +554,42 @@ public class MainActivity extends Activity implements SensorEventListener {
 
     private boolean sideways;
 
+    // ---- files that stay on the PC ----
+    private Viewer viewer;
+
+    private void openViewer(String path, JSONArray list, int first) throws JSONException {
+        if (viewer != null || screen != null || first < 0 || first >= list.length()) return;
+        List<Viewer.Item> l = new ArrayList<>();
+        for (int i = 0; i < list.length(); i++) { JSONObject o = list.getJSONObject(i); l.add(new Viewer.Item(o.getString("n"), o.getString("k"), o.optLong("s"))); }
+        PhoneFiles phone = this.phone;
+        viewer = new Viewer(this, l, first, new Viewer.Host() {
+            @Override public PcFile open(Viewer.Item i) { return new PcFile(phone.files, path, i.name, slow()); }
+            @Override public boolean slow() { return via.equals("Bluetooth"); }
+            @Override public void close() { closeViewer(); }
+            @Override public void copy(Viewer.Item i, java.util.function.Consumer<String> then) {
+                if (link.far() && state.equals("connected")) { then.accept("Files are copied only near the PC. Use the same Wi-Fi, a hotspot or Bluetooth."); return; }
+                sendAll(Collections.singletonList(f -> {
+                    Files.Move m = f.files.get(path, i.name, false, null, false);
+                    new Thread(() -> { try { m.finished.await(); then.accept(m.ok() ? "" : m.err.isEmpty() ? "Stopped" : m.err); } catch (InterruptedException e) { /* the app ends */ } }).start();
+                }));
+            }
+        });
+        root.addView(viewer, new FrameLayout.LayoutParams(-1, -1));
+        fitScreen();
+        sideways = true;
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_FULL_USER);
+        bars(false);
+    }
+
+    private void closeViewer() {
+        if (viewer == null) return;
+        Viewer v = viewer;
+        viewer = null;
+        v.close();
+        root.removeView(v);
+        sideways(false);
+    }
+
     /** Held like a game pad: the whole screen, turned. Also used while the buttons are being arranged. */
     private void sideways(boolean on) {
         sideways = on;
@@ -584,7 +624,7 @@ public class MainActivity extends Activity implements SensorEventListener {
     }
 
     @SuppressWarnings("deprecation") // the app only comes with Android 9 and later, where this still works
-    @Override public void onBackPressed() { if (screen != null) closeScreen(); else if (sideways) emit("back"); else super.onBackPressed(); }
+    @Override public void onBackPressed() { if (screen != null) closeScreen(); else if (viewer != null) closeViewer(); else if (sideways) emit("back"); else super.onBackPressed(); }
 
     // ---- gyro pointer ----
     private void gyro(boolean on) {
@@ -760,6 +800,10 @@ public class MainActivity extends Activity implements SensorEventListener {
         @JavascriptInterface public void folder(int n, boolean pc, String path, String name) { PhoneFiles phone = MainActivity.this.phone; answer(n, () -> pc ? phone.files.call("ls", path, name) : phone.folder(path, name)); }
         @JavascriptInterface public void copy(String path, String names) {
             runOnUiThread(() -> { try { JSONArray a = new JSONArray(names); List<java.util.function.Consumer<PhoneFiles>> l = new ArrayList<>(); for (int k = 0; k < a.length(); k++) { String n = a.getString(k); l.add(f -> f.files.get(path, n, false, null, false)); } sendAll(l); } catch (JSONException e) { throw new IllegalArgumentException(e); } });
+        }
+        /** Shows one of these files without copying it. */
+        @JavascriptInterface public void look(String path, String list, int first) {
+            runOnUiThread(() -> { try { openViewer(path, new JSONArray(list), first); } catch (JSONException e) { throw new IllegalArgumentException(e); } });
         }
         @JavascriptInterface public void stopMove(int id) { work.execute(() -> phone.files.stop(id)); }
         @JavascriptInterface public void retryMove(int id) { PhoneFiles phone = MainActivity.this.phone; runOnUiThread(() -> { if (link.far() && state.equals("connected")) sendAll(new ArrayList<>()); else work.execute(() -> phone.files.retry(id)); }); }

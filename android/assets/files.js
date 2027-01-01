@@ -4,8 +4,13 @@ const req = (f, ...a) => new Promise(r => { waits.set(++asked, r); Phone[f](aske
 const el = (t, x, c) => { const e = document.createElement(t); if (x) e.textContent = x; if (c) e.className = c; return e; };
 const size = n => n < 0 ? '' : n < 1000 ? n + ' B' : n < 1e6 ? Math.round(n / 1e3) + ' KB' : n < 1e9 ? (n / 1e6).toFixed(1) + ' MB' : (n / 1e9).toFixed(2) + ' GB';
 const near = () => A.link === 'connected' && A.via !== 'Internet', canCopy = () => near() && S.files === true;
-const ICON = { d: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>', f: '<path d="M6 3h8l4 4v14H6zM14 3v4h4"/>' };
-const icon = d => draw(d ? ICON.d : ICON.f), draw = h => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.innerHTML = h; return s; };
+const ICON = { d: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>', f: '<path d="M6 3h8l4 4v14H6zM14 3v4h4"/>', image: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M4 17l5-5 4 4 3-3 4 4M15.5 9h.01"/>', video: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9l5 3-5 3z"/>', audio: '<path d="M9 18V6l10-2v12"/><circle cx="6.500" cy="18" r="2.500"/><circle cx="16.500" cy="16" r="2.500"/>' };
+// What the phone can show by itself, straight from the PC.
+const KIND = { image: 'jpg jpeg jfif png gif webp bmp heic heif ico avif', video: 'mp4 m4v mkv webm 3gp mov avi ts mts', audio: 'mp3 m4a aac wav ogg oga opus flac amr mid', pdf: 'pdf', text: 'txt log md csv tsv json xml ini conf yml yaml srt vtt bat ps1 sh py js ts css html htm sql c h cpp java go' };
+const kind = n => { const x = (n.match(/\.([^.]+)$/) || [])[1]; return x ? Object.keys(KIND).find(k => KIND[k].split(' ').includes(x.toLowerCase())) : undefined; };
+/** The files of the same kind in this folder come along, to go to the next one. */
+function view(f) { const k = kind(f.n), all = B.list.filter(x => !x.d && kind(x.n) === k), i = all.indexOf(f), from = Math.max(0, i - 500), l = all.slice(from, i + 500); Phone.look(B.path, JSON.stringify(l.map(x => ({ n: x.n, k, s: x.s }))), i - from); }
+const icon = (d, k) => draw(d ? ICON.d : ICON[k] || ICON.f), draw = h => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.innerHTML = h; return s; };
 const leaf = p => p.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || p;
 const line = (a, b, bad) => { const d = el('div'); d.append(el('b', a)); if (b) d.append(el('small', b, bad ? 'bad' : '')); return d; };
 
@@ -53,11 +58,13 @@ async function open(path, name) {
   Object.assign(B, { path: o.p || '', up: o.up || '', list: o.e || [] }); B.sel.clear(); $('bpath').textContent = B.path || 'This PC'; $('bup').disabled = !B.path;
   const L = $('blist'); L.replaceChildren(); L.scrollTop = 0; if (!B.list.length) L.append(el('p', 'This folder is empty.'));
   for (const f of B.list) {
-    const r = el('button', '', 'it'); r.append(icon(f.d), line(f.n, f.d ? '' : size(f.s)));
-    if (f.d) r.onclick = () => f.p ? open(f.p, '') : open(B.path, f.n); else { r.append(el('span', '', 'tick')); r.onclick = () => { B.sel.has(f.n) ? B.sel.delete(f.n) : B.sel.add(f.n); r.classList.toggle('sel', B.sel.has(f.n)); chosen(); }; }
-    L.append(r);
+    const r = el('button', '', 'it'); r.append(icon(f.d, kind(f.n)), line(f.n, f.d ? '' : size(f.s)));
+    if (f.d) { r.onclick = () => f.p ? open(f.p, '') : open(B.path, f.n); L.append(r); continue; }
+    const pick = () => { B.sel.has(f.n) ? B.sel.delete(f.n) : B.sel.add(f.n); w.classList.toggle('sel', B.sel.has(f.n)); t.setAttribute('aria-pressed', B.sel.has(f.n)); chosen(); };
+    const w = el('div', '', 'file'), t = el('button', '', 'pick'); t.append(el('span', '', 'tick')); t.setAttribute('aria-label', 'Tick ' + f.n); t.setAttribute('aria-pressed', 'false'); t.onclick = pick;
+    r.onclick = () => S.peek && kind(f.n) && !B.sel.size ? view(f) : pick(); w.append(r, t); L.append(w);
   }
-  chosen();
+  chosen(); $('bhint').hidden = !S.peek || !B.list.some(f => !f.d && kind(f.n));
 }
 const chosen = () => { const n = B.sel.size; $('bcopy').hidden = !n; $('bcopy').textContent = 'Copy ' + (n === 1 ? '1 file' : n + ' files') + ' to phone'; };
 $('bup').onclick = () => open(B.up, ''); $('bcopy').onclick = () => { Phone.copy(B.path, JSON.stringify([...B.sel])); seg('share'); open(B.path, ''); };
@@ -72,7 +79,7 @@ async function look(path, name) {
 }
 function choose(pc, done) { if (!pc && !F.access) return Phone.allowFiles(); P.pc = pc; P.done = done; $('pickt').textContent = pc ? 'Folder on the PC' : 'Folder on this phone'; $('plist').replaceChildren(); $('ppath').textContent = ''; $('pyes').disabled = true; $('pick').hidden = false; look('', ''); }
 $('pup').onclick = () => look(P.up, ''); $('pno').onclick = () => $('pick').hidden = true; $('pyes').onclick = () => { $('pick').hidden = true; P.done(P.path); };
-function changedPC() { Object.assign(B, { path: '', up: '', list: null }); B.sel.clear(); $('blist').replaceChildren(); $('bcopy').hidden = true; two = {}; $('sform').hidden = $('pick').hidden = true; }
+function changedPC() { Object.assign(B, { path: '', up: '', list: null }); B.sel.clear(); $('blist').replaceChildren(); $('bcopy').hidden = $('bhint').hidden = true; two = {}; $('sform').hidden = $('pick').hidden = true; }
 let two = {}; const form = () => { $('flocal').textContent = two.l || 'Choose'; $('fremote').textContent = two.r || 'Choose'; $('fstart').disabled = !two.l || !two.r; };
 $('sadd').onclick = () => { two = {}; $('ferr').textContent = ''; form(); $('sform').hidden = false; }; $('fcancel').onclick = () => $('sform').hidden = true;
 $('flocal').onclick = () => choose(false, p => { two.l = p; form(); }); $('fremote').onclick = () => choose(true, p => { two.r = p; form(); });

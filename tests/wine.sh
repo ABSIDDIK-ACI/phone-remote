@@ -2,7 +2,7 @@
 R0=$(cd "$(dirname "$0")/.." && pwd)
 # Real installer and real PC program under Wine, driven by the phone's link code.
 export LC_ALL=C.UTF-8 WINEDEBUG=-all WINEDLLOVERRIDES="mscoree,mshtml=" DISPLAY=:77 PHONEREMOTE_PRINT_URL=1; unset JAVA_TOOL_OPTIONS _JAVA_OPTIONS
-mkdir -p /tmp/fcw; (cd "$(dirname "$0")"; LC_ALL=C.UTF-8 javac -nowarn -cp ~/lib/json.jar -d /tmp/fcw ../android/src/com/phoneremote/app/{Proto,Files,Sync}.java com/phoneremote/app/{FileCopy,WinFiles}.java 2>&1 | grep error)
+mkdir -p /tmp/fcw; (cd "$(dirname "$0")"; LC_ALL=C.UTF-8 javac -nowarn -cp ~/lib/json.jar -d /tmp/fcw ../android/src/com/phoneremote/app/{Proto,Files,PcFile,Sync}.java com/phoneremote/app/{FileCopy,WinFiles}.java 2>&1 | grep error)
 Xvfb :77 -screen 0 1200x800x24 >/dev/null 2>&1 & X=$!; sleep 1
 rm -f $HOME/.wine/drive_c/users/*/AppData/Local/PhoneRemote/url.txt
 D="$HOME/.wine/drive_c/Program Files/Phone Remote"

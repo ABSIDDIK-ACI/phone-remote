@@ -498,7 +498,7 @@ func (s *server) sendState(ses *session) {
 	en := len(ses.d.Sealed) > 0
 	relay := s.relayOf(ses.d)
 	s.mu.Unlock()
-	ses.c.send(map[string]any{"t": "st", "locked": s.p.Locked(), "unlock": en, "ready": s.p.UnlockReady(), "pc": s.name, "via": ses.via, "bt": s.p.BluetoothAddr(), "ips": localIPs(), "relay": relay, "go": s.owners == nil, "desk": s.owners == nil, "notes": s.owners == nil, "screen": s.owners == nil && ses.via != viaInternet, "macs": macs(), "pad": map[bool]string{true: "x", false: "k"}[s.p.PadDriver()], "files": s.owners == nil && ses.via != viaInternet})
+	ses.c.send(map[string]any{"t": "st", "locked": s.p.Locked(), "unlock": en, "ready": s.p.UnlockReady(), "pc": s.name, "via": ses.via, "bt": s.p.BluetoothAddr(), "ips": localIPs(), "relay": relay, "go": s.owners == nil, "desk": s.owners == nil, "notes": s.owners == nil, "screen": s.owners == nil && ses.via != viaInternet, "macs": macs(), "peek": s.owners == nil && ses.via != viaInternet, "pad": map[bool]string{true: "x", false: "k"}[s.p.PadDriver()], "files": s.owners == nil && ses.via != viaInternet})
 }
 
 func (s *server) watchLock() {

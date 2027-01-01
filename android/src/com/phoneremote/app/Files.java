@@ -70,6 +70,7 @@ final class Files {
     private final LinkedList<Move> all = new LinkedList<>();
     private final ExecutorService queue = Executors.newSingleThreadExecutor(), pool = Executors.newCachedThreadPool();
     private static final java.util.concurrent.atomic.AtomicInteger uids = new java.util.concurrent.atomic.AtomicInteger();
+    private final Map<Integer, Piece> pieces = new HashMap<>();
     private int next = -1;
     private boolean up;
     private long lost = System.nanoTime();
@@ -87,6 +88,8 @@ final class Files {
             end = new ArrayList<>(live.values());
             for (BlockingQueue<JSONObject> c : calls.values()) c.add(new JSONObject());
             calls.clear();
+            for (Piece p : pieces.values()) p.end(DROPPED);
+            pieces.clear();
         }
         for (Move m : end) finish(m, "fail", DROPPED);
     }
@@ -168,6 +171,12 @@ final class Files {
         BlockingQueue<JSONObject> call;
         synchronized (this) { x = live.get(i); call = calls.get(i); }
         String op = m.optString("op");
+        Piece p;
+        synchronized (this) { p = pieces.get(i); }
+        if (p != null) {
+            if (op.equals("part")) { p.size = m.optLong("s"); p.time = m.optLong("m"); } else if (op.equals("end")) p.end(""); else if (op.equals("err")) p.end(m.optString("x"));
+            return;
+        }
         if (call != null && (op.equals("ls") || op.equals("ok") || op.equals("err"))) { call.add(m); return; }
         switch (op) {
             case "ls": pool.execute(() -> serveList(i, m.optString("p"), m.optString("n"))); break;
@@ -198,7 +207,9 @@ final class Files {
         if (b.length < 5) return;
         int num = ByteBuffer.wrap(b, 1, 4).getInt(), n = b.length - 5;
         Move x;
-        synchronized (this) { x = live.get(num); }
+        Piece p;
+        synchronized (this) { x = live.get(num); p = pieces.get(num); }
+        if (p != null) { p.got.write(b, 5, n); return; }
         if (x == null || !x.in || x.sink == null) return; // stopped a moment ago
         try { x.sink.out().write(b, 5, n); } catch (IOException e) { fail(x, "The file could not be saved. The phone may be full."); return; }
         boolean ack;
@@ -342,6 +353,29 @@ final class Files {
                 if (!r.optBoolean("more")) return r.put("e", l);
             }
         } finally { synchronized (this) { calls.remove(i); } }
+    }
+
+    /** A piece of a file on the PC, only to be looked at. */
+    static final class Piece {
+        private final ByteArrayOutputStream got = new ByteArrayOutputStream();
+        private final CountDownLatch done = new CountDownLatch(1);
+        private volatile String err = "";
+        volatile long size, time;
+        private void end(String why) { err = why; done.countDown(); }
+        byte[] bytes() { return got.toByteArray(); }
+    }
+
+    Piece read(String path, String name, long at, int n) throws IOException, InterruptedException {
+        int i = number();
+        Piece p = new Piece();
+        synchronized (this) { if (!up) throw new Failed(DROPPED); pieces.put(i, p); }
+        try {
+            host.send(msg(i, "read").put("p", path).put("n", name).put("o", at).put("c", n).toString());
+            if (!p.done.await(30, TimeUnit.SECONDS)) throw new Failed("The PC did not answer.");
+            if (!p.err.isEmpty()) throw new Failed(p.err);
+            return p;
+        } catch (JSONException e) { throw new IllegalStateException(e);
+        } finally { synchronized (this) { pieces.remove(i); } }
     }
 
     private Move waiting(String name, boolean in, boolean quiet) {
